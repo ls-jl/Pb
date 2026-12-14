@@ -63,6 +63,9 @@ def baseline_files(names):
 
 
 def verify(repo=None):
+    headers.revisions()
+    subprocess.check_call(['git','merge-base','--is-ancestor',BASE,headers.REVISION],cwd=ROOT)
+    previous=headers.original_index()['files']
     review=json.loads((ROOT/'docs/licensing/legacy-review.json').read_bytes())
     mapped=json.loads((ROOT/'docs/licensing/historical-prose.json').read_bytes())
     require(review['base']==BASE and review['legacy_revision']==LEGACY, 'Wrong baseline')
@@ -81,12 +84,16 @@ def verify(repo=None):
         require(action in ('hold','map','full','part'), 'Unexpected scope')
         path=ROOT/name
         require(path.resolve()==path, 'Linked review path')
-        raw=path.read_bytes()
+        current=path.read_bytes()
+        raw=headers.historical(name,current)
+        if name in previous:
+            require(headers.check_file(name,headers.reviewed()[name],current)==current,
+                    'Live header pending: '+name)
         if action=='hold':
             later=headers.supplemental_review()['files'][name]
             require(later['before']==item['before'], 'Changed original: '+name)
             if later['decision'] in ('full','part'):
-                row=headers.reviewed()[name]
+                row=previous[name]
                 require(headers.check_file(name,row,original)==raw and headers.check_file(name,row,raw)==raw,
                         'Supplemental review changed body: '+name)
                 continue
@@ -96,7 +103,7 @@ def verify(repo=None):
                 require(name.endswith('.md') and item['group']=='documentation', 'Not historical prose')
                 selected[name]=item['before']
         else:
-            row=headers.reviewed()[name]
+            row=previous[name]
             require(row['group']==item['group'] and row.get('contributions_only',False)==(action=='part')
                     and all(row[k]==item[k] for k in ('before','body','after')), 'Scope mismatch: '+name)
             require(headers.check_file(name,row,raw)==raw, 'Header pending: '+name)

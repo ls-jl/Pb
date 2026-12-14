@@ -13,12 +13,66 @@
 # 第三方材料仍适用其原有许可。
 # Third-party materials remain under their respective licenses.
 import ast
+import copy
+from unittest.mock import patch
 from pathlib import Path
 import unittest
 import license_headers as h
 
 
 class HeaderTest(unittest.TestCase):
+    def test_independent_license_never_expands_to_core(self):
+        marker = b'# SPDX-License-Identifier: AGPL-3.0-only\n'
+        self.assertTrue(h.agpl_only('tests/independent.py',b'#!/usr/bin/python3\n'+marker))
+        self.assertTrue(h.agpl_only('docs/example.md',b'<!-- SPDX-License-Identifier: AGPL-3.0-only -->\n'))
+        for name in ('scripts/build.py','docs/build.py','src/app.js','tests/../core.py'):
+            self.assertFalse(h.agpl_only(name,marker))
+        self.assertFalse(h.agpl_only('tests/both.py',marker+h.EXCEPTION.encode()))
+        self.assertFalse(h.agpl_only('tests/both.py',marker+marker))
+
+    def test_revision_population_and_frozen_records(self):
+        additions = {'docs/licensing/contribution-register.json': 'provenance',
+                     'docs/licensing/developer-policy-review.zh-CN.md': 'documentation'}
+        git = h.git
+        def staged(*args):
+            if args[0] == 'diff':
+                return ('\0'.join(additions)+'\0').encode()
+            return git(*args)
+        with patch.object(h,'git',side_effect=staged):
+            index, ledger = h.revision_plan()
+            self.assertEqual(set(ledger['files']),set(additions))
+            for name, group in additions.items():
+                self.assertEqual(index['excluded'][name],group)
+                self.assertEqual(ledger['files'][name],dict(before=None,after=h.sha((h.ROOT/name).read_bytes())))
+            additions['docs/licensing/project-scope.json'] = 'provenance'
+            with self.assertRaisesRegex(ValueError,'Frozen'):
+                h.revision_plan()
+
+    def test_exact_revision(self):
+        index, ledger = h.revision_plan()
+        self.assertEqual(h.validate_revision(),ledger['files'])
+        for name in ('CLA.md','CONTRIBUTING.md','TRADEMARKS.md'):
+            data = (h.ROOT/name).read_bytes()
+            self.assertEqual(h.historical(name,data),h.baseline(name))
+            with self.assertRaises(ValueError):
+                h.historical(name,data+b' ')
+        for key in ('before','after','missing','extra'):
+            altered = copy.deepcopy(ledger)
+            if key == 'missing':
+                del altered['files']['CLA.md']
+            elif key == 'extra':
+                altered['files']['unexpected.md'] = {}
+            else:
+                altered['files']['CLA.md'][key] = '0'*64
+            with patch.object(h,'revision_plan',return_value=(index,altered)):
+                with self.assertRaisesRegex(ValueError,'paths or bytes'):
+                    h.validate_revision()
+
+    def test_changed_notice_cannot_be_refreshed(self):
+        for name in ('chromium/embedder/pen_announcements.cc','chromium/embedder/pen_diagnostics.cc'):
+            data = (h.ROOT/name).read_bytes()
+            with self.assertRaises(ValueError):
+                h.live_body(name,h.original_index()['files'][name],data[1:])
     def test_order_body_and_repeat(self):
         for name, lead, body in (
             ('a.py', '#!/usr/bin/env python3\n# coding: utf-8\n', 'print(1)\n'),

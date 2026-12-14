@@ -19,6 +19,12 @@ import license_headers as h
 
 
 class NativeReview(unittest.TestCase):
+    def prior(self, name):
+        current = (h.ROOT/name).read_bytes()
+        if name in h.reviewed():
+            self.assertEqual(h.check_file(name,h.reviewed()[name],current),current)
+        return h.historical(name,current)
+
     def test_exact_review(self):
         root=h.ROOT
         review=json.loads((root/'docs/licensing/native-bsd-review.json').read_bytes())
@@ -36,7 +42,7 @@ class NativeReview(unittest.TestCase):
             self.assertEqual(historical['sha256'],row['before'])
             self.assertTrue((root/review['evidence'][row['basis']]).is_file())
             original=(survey['headers']['H3']+'\n').encode()
-            actual=(root/path).read_bytes()
+            actual=self.prior(path)
             current=h.header(path).encode()
             self.assertTrue(actual.startswith(current))
             old=original+actual[len(current):]
@@ -66,7 +72,7 @@ class NativeReview(unittest.TestCase):
             self.assertEqual(source['introduced'], row['introduced'])
             self.assertEqual(source['snapshot'], bool(row.get('legacy_blob')))
             self.assertIsNone(source['longest_match'])
-            data = (h.ROOT/name).read_bytes()
+            data = self.prior(name)
             notice = h.header(name).encode()
             self.assertTrue(data.startswith(notice))
             original = (survey['headers'][row['header']]+'\n').encode()+data[len(notice):]
@@ -94,7 +100,7 @@ class NativeReview(unittest.TestCase):
             self.assertEqual(row['snapshot'], source['introduced'])
             self.assertEqual(row['before'], source['sha256'])
             self.assertEqual(row['header'], source['header'])
-            data = (h.ROOT/name).read_bytes()
+            data = self.prior(name)
             old = (survey['headers'][row['header']]+'\n').encode()
             if kind == 'held':
                 final = h.bsd_closeout()
@@ -121,7 +127,7 @@ class NativeReview(unittest.TestCase):
                 else:
                     self.assertIn(label.encode(), line)
             for original in (raw, data):
-                self.assertEqual(h.check_file(name, h.reviewed()[name], original), data)
+                self.assertEqual(h.check_file(name, h.original_index()['files'][name], original), data)
 
     def test_closeout(self):
         batch = h.bsd_closeout()
@@ -140,7 +146,7 @@ class NativeReview(unittest.TestCase):
                 self.assertEqual(row['before'], source['sha256'])
                 self.assertEqual(row['introduced'], source['introduced'])
                 self.assertEqual(row['header'], source['header'])
-                data = (h.ROOT/name).read_bytes()
+                data = self.prior(name)
                 if kind == 'retained':
                     self.assertEqual(h.sha(data), row['before'])
                     self.assertEqual(scope[name]['group'],row['group'])
@@ -164,7 +170,7 @@ class NativeReview(unittest.TestCase):
                     self.assertEqual(h.sha(line), evidence['line_sha256'])
                     self.assertIn(label.split('/')[-1].split('::')[-1].encode(),line)
                 for original in (raw,data):
-                    self.assertEqual(h.check_file(name,h.reviewed()[name],original),data)
+                    self.assertEqual(h.check_file(name,h.original_index()['files'][name],original),data)
 
     def test_other_bsd_files_unchanged(self):
         survey=json.loads((h.ROOT/'docs/licensing/chromium-attribution.json').read_bytes())
@@ -173,7 +179,7 @@ class NativeReview(unittest.TestCase):
         retained -= set(h.scoped_review())
         self.assertEqual(len(retained),53)
         for path in retained:
-            self.assertEqual(h.sha((h.ROOT/path).read_bytes()),survey['files'][path]['sha256'],path)
+            self.assertEqual(h.sha(self.prior(path)),survey['files'][path]['sha256'],path)
 
 
 if __name__=='__main__':unittest.main()

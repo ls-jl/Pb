@@ -15,6 +15,7 @@
 """Apply Pb notices only to reviewed inputs. Never infer a grant from a directory."""
 import argparse
 import collections
+import copy
 from functools import lru_cache
 import hashlib
 import json
@@ -26,6 +27,15 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 BASE = 'ddcb54e4a0d16efe886e5460f95aad4f564ec902'
 INDEX = ROOT/'docs/licensing/header-review.json'
+REVISION = 'f1830823acbe097f256e13c859a83fa00d5bf65e'
+LEDGER = ROOT/'docs/licensing/header-revisions.json'
+GENERATED = {INDEX.relative_to(ROOT).as_posix(), LEDGER.relative_to(ROOT).as_posix(),
+             'docs/licensing/copyright-scope.json', 'REUSE.toml'}
+FROZEN = {'docs/licensing/'+name+'.json' for name in (
+    'project-scope', 'historical-prose', 'legacy-review', 'chromium-attribution',
+    'contributor-rights', 'native-bsd-review', 'bsd-followup', 'bsd-snapshots',
+    'bsd-extensions', 'bsd-closeout', 'capsule-origin-20261214',
+    'contributor-disposition-20261214', 'penchat-scope', 'historical-releases')}
 DUAL = 'AGPL-3.0-only OR LicenseRef-Pb-Alternative'
 SPDX = 'SPDX-License-Identifier: ' + DUAL
 AUTHOR = 'Copyright (c) 2026 ls-jl.'
@@ -273,9 +283,149 @@ def convert(name, raw, group, *, contributions=False):
     return encode(prefix+block+body),sha(encode(prefix+body))
 
 
+def git(*args):
+    return subprocess.check_output(['git', '--no-optional-locks', *args], cwd=ROOT)
+
+
+def baseline(name):
+    return git('show', REVISION+':'+name)
+
+
+@lru_cache(maxsize=1)
+def original_index():
+    return json.loads(baseline(INDEX.relative_to(ROOT).as_posix()))
+
+
+def live_body(name, row, raw):
+    # The old BSD transformations remain exact, including their original bodies.
+    if name in scoped_review():
+        item = scoped_review()[name]
+        old = chromium_notice(item)
+        prefix = old + scoped_notice(name, item)
+        if not raw.startswith(prefix) or b'SPDX-License-Identifier:' in raw:
+            raise ValueError('Changed scoped notice: '+name)
+        return sha(old + raw[len(prefix):])
+    if name in native_review():
+        prefix = header(name).encode()
+        if not raw.startswith(prefix) or raw.count(b'SPDX-License-Identifier:') != 1:
+            raise ValueError('Changed native notice: '+name)
+        return sha(raw[len(prefix):])
+    result, body = convert(name, raw, row['group'], contributions=row.get('contributions_only', False))
+    if result != raw:
+        raise ValueError('Header pending: '+name)
+    return body
+
+
+def independent_scope(name):
+    path = Path(name)
+    if path.is_absolute() or '..' in path.parts or path.as_posix() != name:
+        return None
+    if name.startswith('docs/') and path.suffix in ('.md','.rst','.txt'):
+        return 'independent-doc'
+    if name.startswith(('chromium/tests/','tests/','jsapi/tests/','scripts/test_')):
+        return 'independent-test'
+    return None
+
+
+def agpl_only(name, raw):
+    # Standalone submissions only. Never infer a grant from a sentence in a test.
+    if not independent_scope(name) or not style(name):
+        return False
+    lines = raw.decode('utf-8').splitlines()
+    if lines and lines[0].startswith('#!'):
+        lines = lines[1:]
+    marker = 'SPDX-License-Identifier: AGPL-3.0-only'
+    return bool(lines and lines[0] in ('# '+marker,'// '+marker,'<!-- '+marker+' -->')
+                and raw.count(b'SPDX-License-Identifier:') == 1 and EXCEPTION.encode() not in raw)
+
+
+def revision_plan():
+    git('merge-base', '--is-ancestor', REVISION, 'HEAD')
+    index = copy.deepcopy(original_index())
+    changes = {}
+    paths = set(git('diff', '--no-renames', '--name-only', '-z', REVISION, '--').decode().split('\0')) - {''}
+    index['excluded'][LEDGER.relative_to(ROOT).as_posix()] = 'provenance'
+    for name in sorted(paths - GENERATED):
+        path = ROOT/name
+        if (name in FROZEN or name.startswith('scripts/header-review/') or
+                not path.is_file() or path.resolve()!=path or path.stat().st_nlink!=1):
+            raise ValueError('Frozen, deleted or linked input: '+name)
+        raw = path.read_bytes()
+        row = index['files'].get(name)
+        old = baseline(name) if row or name in index['excluded'] else None
+        if old == raw:
+            continue
+        changes[name] = dict(before=sha(old) if old is not None else None, after=sha(raw))
+        if old is None:
+            if agpl_only(name, raw):
+                index['excluded'][name] = 'independent-agpl-only'
+            elif name.endswith('.md'):
+                index['excluded'][name] = 'documentation'
+            elif name == 'docs/licensing/contribution-register.json':
+                index['excluded'][name] = 'provenance'
+            elif re.fullmatch(r'chromium/licenses/engine-metadata-[\w.-]+\.json',name):
+                index['excluded'][name] = 'historical-evidence'
+            elif style(name) and raw.startswith(header(name).encode()):
+                row = index['files'][name] = dict(group='pb-original')
+            else:
+                raise ValueError('New path needs explicit header disposition: '+name)
+        elif row:
+            if check_file(name, row, old) != old:
+                raise ValueError('Invalid prior header: '+name)
+        elif name in index['held_sha256']:
+            if sha(old) != index['held_sha256'][name]:
+                raise ValueError('Wrong historical hold: '+name)
+            index['held_sha256'][name] = sha(raw)
+        if row:
+            row.update(before=sha(raw), after=sha(raw), body=live_body(name, row, raw))
+        elif name in bsd_closeout()['retained']:
+            item = bsd_closeout()['retained'][name]
+            if sha(old)!=item['before'] or not raw.startswith(chromium_notice(item)):
+                raise ValueError('Changed retained BSD notice: '+name)
+    return index, dict(schema_version=1, base=REVISION, files=changes)
+
+
+def validate_revision():
+    index, ledger = revision_plan()
+    if json.loads(LEDGER.read_bytes()) != ledger:
+        raise ValueError('Changed paths or bytes differ from header revision')
+    if json.loads(INDEX.read_bytes()) != index:
+        raise ValueError('Live header pins differ from reviewed revision')
+    return ledger['files']
+
+
+@lru_cache(maxsize=1)
+def revisions():
+    return validate_revision()
+
+
+def historical(name, raw):
+    change = revisions().get(name)
+    if not change:
+        return raw
+    old = baseline(name)
+    if change != dict(before=sha(old), after=sha(raw)):
+        raise ValueError('Unreviewed revision: '+name)
+    return old
+
+
+def live_hash(name, previous):
+    change = revisions().get(name)
+    if not change:
+        return previous
+    if change['before'] != previous:
+        raise ValueError('Wrong previous review hash: '+name)
+    return change['after']
+
+
 def check_file(name, row, raw):
     if sha(raw) not in (row['before'],row['after']):
         raise ValueError('Unreviewed content: '+name)
+    if row != original_index()['files'].get(name):
+        if (row != reviewed().get(name) or sha(raw) != revisions().get(name,{}).get('after')
+                or live_body(name,row,raw)!=row['body']):
+            raise ValueError('Invalid revised header: '+name)
+        return raw
     new,body=convert(name,raw,row['group'],contributions=row.get('contributions_only',False))
     if body!=row['body'] or sha(new)!=row['after']:
         raise ValueError('Body or header mismatch: '+name)
@@ -305,14 +455,14 @@ def review_errors(record):
         if item['scope'] not in supplemental['scopes'] or (name in holds) != ('hold_sha256' in item):
             errors.append('Missing scope or historical decision: '+name)
         if action in ('full','part'):
-            row = record['files'].get(name,{})
+            row = original_index()['files'].get(name,{})
             if (row.get('before') != item['before'] or row.get('after') != item['after']
                     or row.get('contributions_only',False) != (action == 'part')):
                 errors.append('Incorrect supplemental header: '+name)
         elif action in ('map','preserve','sidecar'):
             path = ROOT/name
             if (name not in record['excluded'] or not path.is_file() or path.resolve()!=path
-                    or sha(path.read_bytes()) != item['before']):
+                    or sha(path.read_bytes()) != live_hash(name,item['before'])):
                 errors.append('Changed mapped or retained input: '+name)
         else:
             errors.append('Invalid supplemental action: '+name)
@@ -326,9 +476,33 @@ def review_errors(record):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     mode=parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--preview-revision',action='store_true')
+    mode.add_argument('--record-revision',metavar='REVIEWED_SHA256')
     for action in ('audit','check','write'):mode.add_argument('--'+action,action='store_true')
     args=parser.parse_args()
+    if args.preview_revision or args.record_revision is not None:
+        index,ledger=revision_plan()
+        encoded=json.dumps(ledger,sort_keys=True,indent=1)+'\n'
+        pin=sha(encoded.encode())
+        if args.preview_revision:
+            print(encoded,end='')
+            print('Revision SHA256:',pin)
+            return 0
+        if pin!=args.record_revision:
+            raise ValueError('Review the current file scope and hashes before recording')
+        unseen=set(git('ls-files','--others','--exclude-standard','-z').decode().split('\0'))-{
+            '',LEDGER.relative_to(ROOT).as_posix()}
+        if unseen:
+            raise ValueError('Review and stage intended new files first: '+str(sorted(unseen)[:3]))
+        for path in (LEDGER,INDEX):
+            if path.resolve()!=path or (path.exists() and (not path.is_file() or path.stat().st_nlink!=1)):
+                raise ValueError('Unsafe revision output: '+str(path))
+        LEDGER.write_text(encoded,encoding='utf-8')
+        INDEX.write_text(json.dumps(index,sort_keys=True,indent=1)+'\n',encoding='utf-8')
+        validate_revision()
+        return 0
     record=json.loads(INDEX.read_bytes())
+    revisions()
     if record['base']!=BASE or record['files'].keys() & record['excluded'].keys():
         raise ValueError('Invalid header review scope')
     paths=set(subprocess.check_output(['git','ls-files','-z'],cwd=ROOT).decode().split('\0'))-{''}
@@ -353,7 +527,7 @@ def main():
             p.write_bytes(new)
     mapped=json.loads((ROOT/'docs/licensing/historical-prose.json').read_bytes())['files']
     for name,pin in mapped.items():
-        if pin!=record['held_sha256'].get(name) or not name.endswith('.md'):
+        if live_hash(name,pin)!=record['held_sha256'].get(name) or not name.endswith('.md'):
             errors.append('Unbound historical prose mapping: '+name)
     print(json.dumps(dict(approved=len(record['files']),excluded=len(record['excluded']),
           contributions_only=sum(bool(r.get('contributions_only')) for r in record['files'].values()),

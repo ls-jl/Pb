@@ -130,7 +130,11 @@ class ProfileTests(unittest.TestCase):
         bilingual=json.loads((root/'licenses/engine-metadata-d309-bilingual.json').read_text())
         self.assertEqual({k:v for k,v in profile.items() if k!='source_files'},
                          {k:v for k,v in bilingual.items() if k!='source_files'})
-        reviewed=json.loads((root.parent/'docs/licensing/header-review.json').read_bytes())['files']
+        # Replaying old notice changes requires the original input hashes,
+        # not the live hashes of implementation revisions.
+        reviewed=json.loads(subprocess.check_output(['git','show',
+            'f1830823acbe097f256e13c859a83fa00d5bf65e:docs/licensing/header-review.json'],
+            cwd=root.parent))['files']
         native=json.loads((root.parent/'docs/licensing/native-bsd-review.json').read_bytes())['files']
         later=json.loads((root.parent/'docs/licensing/bsd-followup.json').read_bytes())['files']
         snapshot=json.loads((root.parent/'docs/licensing/bsd-snapshots.json').read_bytes())
@@ -165,6 +169,16 @@ class ProfileTests(unittest.TestCase):
                     self.assertEqual(expected[name],row['before'])
                     expected[name]=row['after']
             self.assertEqual(profile,dict(prior,source_files=expected))
+        prior=profile
+        profile=json.loads((root/'licenses/engine-metadata-d309-privacy.json').read_text())
+        updated={'pen_browser/pen_'+name for name in (
+            'proxy_config.h','proxy_config.cc','announcements.h','announcements.cc',
+            'window.cc','window.h','window_menus.cc','window_session.cc','window_update.cc','strings.cc')}
+        expected=prior['source_files'].copy()
+        for name in updated:
+            self.assertNotEqual(expected[name],current[name][1])
+            expected[name]=current[name][1]
+        self.assertEqual(profile,dict(prior,source_files=expected))
         owned={name:digest for name,digest in profile['source_files'].items() if name.startswith('pen_browser/')}
         self.assertTrue(set(previous['source_files']) <= set(profile['source_files']))
         self.assertTrue({n for n in current if n.startswith('pen_browser/pen_window')} <= owned.keys())

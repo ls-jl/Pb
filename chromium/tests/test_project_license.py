@@ -36,7 +36,10 @@ class ProjectLicenseTest(unittest.TestCase):
         self.assertIn(b'confers no rights in the Designated Driver', permission)
         self.assertNotIn(b'LicenseRef-Pb-Alternative', permission)
         cla = (ROOT/'CLA.md').read_text()
-        self.assertIn('Version 1.1', cla)
+        self.assertIn('Version 1.2', cla)
+        self.assertIn('保留贡献者指定的署名或笔名', cla)
+        self.assertIn('不自动产生商业收入分成', cla)
+        self.assertIn('不包括过去的提交', cla)
         self.assertIn(hashlib.sha256(permission).hexdigest(), cla)
         for doc in ('LICENSING.md','LICENSING.zh-CN.md','CLA.md','CONTRIBUTING.md','COPYRIGHT'):
             self.assertIn(name, (ROOT/doc).read_text(), doc)

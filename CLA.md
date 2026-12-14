@@ -1,6 +1,6 @@
 # Pb Contributor License Agreement · Pb 贡献者许可协议
 
-**Version 1.1 · Opt-in form, unsigned / 第 1.1 版 · 自愿签署，本文未签署**
+**Version 1.2 · Opt-in form, unsigned / 第 1.2 版 · 自愿签署，本文未签署**
 
 [贡献流程 / Contribution process](CONTRIBUTING.md) · [许可说明](LICENSING.zh-CN.md) · [Licensing](LICENSING.md)
 
@@ -40,6 +40,10 @@
    新贡献，已涵盖贡献的许可继续有效。新版本 CLA 须另行同意。本协议不要求项目接收、
    发布或支付贡献报酬，也不要求你提供支持。在适用法律允许的范围内，除上述明确承诺外，
    贡献按现状提供，不作其他担保。
+6. **署名与收益。** 维护方须在公开及商业版本（包括闭源交付）的源码声明或随附致谢中
+   保留贡献者指定的署名或笔名，并要求再许可方照办。除法律要求或另获本人明确同意外，
+   不得披露笔名对应的真实身份；署名不表示背书。既有 AGPL、MIT 等公开授权不变。
+   本协议不自动产生商业收入分成；双方可在提交前另行协商并书面约定报酬或分成。
 
 ## Signing instructions
 
@@ -100,6 +104,15 @@ assent.
    assent. No acceptance, publication, compensation or contributor support
    is promised. Subject to applicable law and the express commitments above,
    Contributions are provided as is without other warranties.
+6. **Credit and revenue.** The Steward must preserve the contributor's chosen
+   name or pseudonym in source notices or accompanying credits in public and
+   commercial releases, including closed-source deliveries, and require
+   sublicensees to do likewise. Do not disclose the identity behind a pseudonym
+   unless required by law or separately authorized by that person expressly.
+   Credit implies no endorsement. Existing public grants, including AGPL and
+   MIT licenses, remain intact. There is no automatic revenue sharing. The
+   parties may negotiate separate written compensation or revenue sharing
+   terms before submission.
 
 ## Private execution record · 私下签署记录
 
@@ -110,6 +123,7 @@ the last signature. / 仅在独立副本中填写，生效时间不得早于双�
 - Attached Pb Mali Linking Exception 1.0, SHA256 / 附件全文校验值：
   `daae3fd2472e0af0d5743b3d88b184181168855fbb9fd281a4d08130f69847fa`
 - Contributor and capacity or authority / 贡献者及其身份或授权依据：____
+- Public credit (name or pseudonym) / 公开署名（姓名或笔名）：____
 - Pb Steward and capacity or authority / Pb 维护方及其身份或授权依据：____
 - Covered project areas, submission channel and exclusions / 涵盖范围、提交渠道及排除项：____
 - Effective date, time zone and notice channel / 生效日期、时区及通知渠道：____

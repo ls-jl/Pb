@@ -34,15 +34,20 @@ Third-party materials remain under their respective licenses.
 4. **提交小而完整的变更。** 说明目的、涉及的文件、验证方法、通过的测试和未验证部分。
    按 [仓库指南](AGENTS.md) 运行相关源码检查。源码测试不能代替真机验证或二进制分发审查。
 
-**Mali 例外。** CLA 1.1 要求明确授权维护方为涵盖的未来贡献授予
+**Mali 例外。** CLA 1.2 要求明确授权维护方为涵盖的未来贡献授予
 [Mali 链接例外 1.0](LICENSES/Pb-Mali-Linking-Exception-1.0.txt)。请核对附件全文和哈希。
 旧版签署、仅按 AGPL 提交或保留原有文件头不表示同意。维护者须逐项记录授权依据；
 无授权的修改不得标为例外覆盖。不要改写第三方许可。
 
-**不签 CLA 也可以**提问、报告问题、参与讨论或按 AGPL 自行维护分支。若只愿按 AGPL
-贡献，请在提交前说明。维护者会判断是否能独立保留该部分的许可，或暂不合并。对于要纳入
-双许可范围的代码，须先核实足够的权利依据；不会把沉默、提交、签署提交记录或合并当作同意
-CLA。旧贡献不追溯适用。第三方材料、内核文件和外部扩展按各自规则处理。
+**合并条件。** 核心代码、构建脚本、运行时和集成补丁等原创贡献须在提交前有已生效且
+涵盖该范围的 CLA，并逐项明确标注。仅限可独立分离、不进入产品或构建逻辑的测试和文档，
+可在提交前明确选择仅按 AGPL-3.0-only 提交。请分文件、分提交，保留单一许可标识。
+维护者核实来源、独立性及授权后在[登记表](docs/licensing/contribution-register.json)
+记录路径、范围、提交、凭据编号及状态；仅 AGPL 或未核实部分不得进入单独授权草案。
+任何路径均不自动批准。沉默、提交、签署提交记录或合并不代表同意 CLA，也不追溯旧贡献。
+
+**不签 CLA 也可以**提问、报告问题、参与讨论或按 AGPL 自行维护分支。
+第三方材料、内核文件和外部扩展按各自规则处理。
 
 ## Before you submit
 
@@ -68,16 +73,24 @@ agreements out of public submissions.
    for relevant source checks. They do not establish device behavior or
    permission to distribute a binary.
 
-**Mali exception.** CLA 1.1 expressly authorizes the Steward to grant the
+**Mali exception.** CLA 1.2 expressly authorizes the Steward to grant the
 [Mali Linking Exception 1.0](LICENSES/Pb-Mali-Linking-Exception-1.0.txt) for
 covered future contributions. Check the attachment and hash. A prior CLA,
 an AGPL-only submission or an inherited header is not assent. Record the
 basis for each grant; do not extend it to unapproved changes or third parties.
 
+**Merge policy.** Original core code, build scripts, runtime and integration
+patches require an effective, in-scope CLA before submission and explicit
+identification of each covered change. Only independent tests and documentation
+separable from product and build logic may optionally be offered under
+AGPL-3.0-only alone. Declare this before submitting; use separate files and
+commits and preserve the single-license notice. Maintainers check provenance,
+independence and authority and [record](docs/licensing/contribution-register.json)
+path, scope, commit, evidence ID and status. Exclude AGPL-only and unverified
+material from separate licensing drafts. Neither route gives automatic approval.
+Silence, a pull request, a commit sign-off or a merge does not constitute CLA acceptance.
+
 **No CLA is needed** to ask questions, report issues, discuss changes or
-maintain an AGPL fork. For AGPL-only contributions, say so before submitting.
-Maintainers may keep such work separately licensed or decline to merge it.
-Inclusion in dual-licensed code requires verified authority. Silence, a pull
-request, a commit sign-off or a merge does not constitute CLA acceptance.
+maintain an AGPL fork.
 Earlier work is not covered retroactively. Third-party material, kernel files
 and external add-ons follow their own rules.

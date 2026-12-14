@@ -153,13 +153,17 @@ grants are unaffected.
 
 到期或依法依约提前终止时，停止仅以本协议为依据的行为，按约定处理库存、记录和结算。
 不得推定有库存售罄期或继续分发权。依法须保留的材料、独立许可和接收者已合法取得的
-独立权利不受影响。
+独立权利不受影响。不得仅因本协议到期或终止而远程停用最终用户合法取得的副本。
+本条不设服务条款，不承诺续供服务，也不向最终用户增设义务。
 
 On expiry or lawful early termination, stop acts relying solely on this
 agreement and follow the agreed inventory, record and settlement terms.
 No sell-off period or continued distribution right is implied. Legally
 required records, independent licenses and recipients' independently
-acquired rights remain unaffected.
+acquired rights remain unaffected. Neither party may remotely disable lawful
+end-user copies solely because this agreement expires or terminates. This
+clause sets no service terms, promises no continued service and imposes no
+new obligations on end users.
 
 ## 8. Other agreed terms · 其他约定
 

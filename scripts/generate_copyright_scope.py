@@ -89,6 +89,8 @@ def group(scope, *evidence):
 
 # These are routing decisions, not SPDX expressions for entire directories.
 GROUPS = {
+    'independent-agpl-only': group('Independent documentation or tests, without the Pb alternative '
+                                   'or automatic Mali exception.', 'CONTRIBUTING.md', 'LICENSES/AGPL-3.0-only.txt'),
     'pb-scope-mapped': group('Only the Pb contribution identified in the separate scope map. '
                              'No whole-file grant.', 'docs/licensing/project-scope.json', 'LICENSE'),
     'preserved-input': group('Original bytes and applicable terms retained. No new grant inferred.',
@@ -236,6 +238,8 @@ EXACT = {
                      'docs/licensing/contributor-disposition-20261214.json',
                      'docs/licensing/capsule-origin-20261214.json',
                      'docs/licensing/header-review.json',
+                     'docs/licensing/header-revisions.json',
+                     'docs/licensing/contribution-register.json',
                      'docs/licensing/legacy-review.json', 'docs/licensing/historical-prose.json',
                      'docs/licensing/project-scope.json',
                      'docs/licensing/native-bsd-review.json',
@@ -369,9 +373,11 @@ def classify(path, data):
 
     if path.startswith(SDK):
         return sdk_group(path, data)
+    if headers.agpl_only(path, data):
+        return 'independent-agpl-only'
     item = headers.supplemental_review()['files'].get(path)
     if item and item['decision'] in ('map','sidecar','preserve'):
-        if hashlib.sha256(data).hexdigest() != item['before']:
+        if hashlib.sha256(data).hexdigest() != headers.live_hash(path,item['before']):
             return 'unreviewed'
         if item['group'] in ('documentation','pb-bsd-review'):
             return item['group']
@@ -497,6 +503,7 @@ def local_file(name):
 
 
 def inventory():
+    headers.revisions()
     files = {}
     chromium_credits = set()
     paths = index_paths()
@@ -530,20 +537,20 @@ def inventory():
             raise ValueError('Recheck upstream-derived source: '+name)
     for name, review in headers.bsd_closeout()['retained'].items():
         if (review['group'] not in ('chromium-bsd-interface', 'chromium-bsd-preserved') or
-                files.get(name) != dict(group=review['group'], sha256=review['before'])):
+                files.get(name) != dict(group=review['group'], sha256=headers.live_hash(name,review['before']))):
             raise ValueError('Recheck retained BSD source: '+name)
         files[name]['retention_reason'] = review['reason']
     for name, review in headers.supplemental_review()['files'].items():
-        if files.get(name,{}).get('sha256') != review.get('after',review['before']):
+        if files.get(name,{}).get('sha256') != headers.live_hash(name,review.get('after',review['before'])):
             raise ValueError('Recheck supplemental scope: '+name)
         files[name]['project_scope'] = review['scope']
         files[name]['project_decision'] = review['decision']
     for name, review in headers.scoped_review().items():
-        if files.get(name) != dict(group='pb-contributions-only', sha256=review['after']):
+        if files.get(name) != dict(group='pb-contributions-only', sha256=headers.live_hash(name,review['after'])):
             raise ValueError('Recheck scoped Chromium additions: '+name)
         files[name].update(bsd_notice=BSD, pb_scope=list(review['symbols']))
     for name, review in headers.native_review().items():
-        if files.get(name) != dict(group='pb-original',sha256=review['after']):
+        if files.get(name) != dict(group='pb-original',sha256=headers.live_hash(name,review['after'])):
             raise ValueError('Recheck scoped native source: '+name)
     if files['assets/certs/ca-certificates.crt']['group'] != 'mozilla-ca':
         raise ValueError('Review modified CA bundle')

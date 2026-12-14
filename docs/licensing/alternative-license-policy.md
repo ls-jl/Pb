@@ -23,7 +23,8 @@ AGPL 并遵守其条款。申请、费用、期限和下列限制均不适用于
 2. **逐项查权属。** 核实每部分的权利人、授权链及可再许可范围。仅将确有权授权的 Pb
    原创部分列入协议。外部贡献须有可核实的依据，例如生效后明确覆盖该提交的
    [CLA](../../CLA.md) 或权利人的独立书面许可。不推定旧贡献、共同作者或雇主已同意。
-   缺少依据的部分应排除、另行取得权利或停止申请。
+   核对[贡献登记表](contribution-register.json)，仅 AGPL 或未核实的改动所在文件
+   不进入自动生成的草案。登记不等于授权。缺少依据时应排除、另行取得权利或停止申请。
 3. **分开查外部材料。** [第三方代码与素材](../../THIRD_PARTY_LICENSES.md)、Chromium 上游、
    内核和驱动各依原许可。独立的 Apache-2.0 扩展 `pb-bilibili` 和 `pb-douyin` 不在授权范围；
    仓库内扩展引擎须区分上游与原创部分。不得据此认定 Falcon/HaasUI、专有 Mali 或整包组合
@@ -76,7 +77,9 @@ the application, fees, duration and limits below do not apply to it.
    For outside contributions require evidence, such as an effective
    [CLA](../../CLA.md) expressly covering the later submission or separate
    written permission. Never presume consent of prior contributors, joint
-   authors or employers. Exclude unresolved parts, obtain the missing rights
+   authors or employers. Check the [contribution register](contribution-register.json).
+   Omit files containing AGPL-only or unverified changes from generated drafts.
+   Registration grants nothing. Exclude unresolved parts, obtain the missing rights
    separately or stop.
 3. **Review external material separately.** [Third-party material](../../THIRD_PARTY_LICENSES.md),
    upstream Chromium, kernels and drivers keep their terms. Independent

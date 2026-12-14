@@ -24,12 +24,21 @@ import sys
 
 if __package__:
     from . import audit_chromium_attribution as bsd
+    from . import license_headers as headers
 else:
     import audit_chromium_attribution as bsd
+    import license_headers as headers
 
 
 ROOT = Path(__file__).resolve().parents[1]
 REGISTER = 'docs/licensing/contributor-rights.json'
+CONTRIBUTIONS = 'docs/licensing/contribution-register.json'
+POLICY_BASE = headers.REVISION
+CURRENT_POLICY = {
+    'CLA.md', 'CONTRIBUTING.md', 'COPYRIGHT', 'LICENSING.md',
+    'docs/licensing/alternative-license-policy.md',
+    'docs/licensing/alternative-license-template.md',
+}
 SURVEY = 'docs/licensing/chromium-attribution.json'
 SURVEY_REVISION = '5717a109f1c5d1d4f0ff45648a9956dc91396058'
 INVENTORY = 'docs/licensing/copyright-scope.json'
@@ -88,6 +97,41 @@ def load_register():
     return json.loads(read_bytes(REGISTER))
 
 
+def contribution_index(record):
+    require(isinstance(record, dict) and set(record) == {'schema_version', 'entries'}
+            and type(record['schema_version']) is int and record['schema_version'] == 1
+            and isinstance(record['entries'], list), 'Invalid contribution register')
+    index = {}
+    for row in record['entries']:
+        require(isinstance(row, dict) and set(row) == {
+            'path', 'scope', 'commit', 'evidence', 'status'}, 'Invalid contribution fields')
+        require(all(isinstance(v, str) and v and v == v.strip() and v.isprintable()
+                    for v in row.values()), 'Expected nonempty contribution fields')
+        path, commit = row['path'], row['commit']
+        name = PurePosixPath(path)
+        require(name.parts and not name.is_absolute() and '..' not in name.parts
+                and str(name) == path and '\\' not in path, 'Invalid contribution path')
+        require(re.fullmatch(r'[0-9a-f]{40}', commit), 'Invalid contribution commit')
+        require(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,95}', row['evidence']),
+                'Expected private evidence reference')
+        require(row['scope'] in ('core', 'independent-test', 'independent-doc')
+                and row['status'] in ('author-verified', 'cla-verified', 'agpl-only', 'unverified'),
+                'Unknown contribution scope or status')
+        if row['status'] == 'agpl-only':
+            require(headers.independent_scope(path)==row['scope'], 'AGPL-only outside independent docs/tests')
+        key = (path, commit)
+        require(key not in index, 'Duplicate contribution: ' + path)
+        require(commit in path_changes(path), 'Commit did not integrate this path: ' + path)
+        index[key] = row
+    return index
+
+
+def path_changes(path):
+    # Record the integration commit, including merge resolutions, not branch tips.
+    return git('log', '--first-parent', '--format=%H', '--no-renames',
+               POLICY_BASE + '..HEAD', '--', ':(literal)' + path).decode().splitlines()
+
+
 def check(record):
     require(set(record) == {'schema_version', 'mode', 'review_revision', 'scope',
                             'boundary', 'evidence_sha256', 'frozen_evidence_sha256',
@@ -110,13 +154,19 @@ def check(record):
     evidence = record['evidence_sha256']
     require(set(evidence) == EVIDENCE, 'Evidence set changed')
     bodies = {}
+    current = json.loads(read_bytes(INVENTORY))['files']
     for path, sha in evidence.items():
-        bodies[path] = read_bytes(path)
-        if path == 'CONTRIBUTING.md':
-            from license_headers import header
-            bodies[path] = bodies[path].removeprefix(header(path).encode())
-        require(digest(bodies[path]) == sha, 'Stale working-tree evidence: ' + path)
-        require(digest(blob(revision, path)) == sha, 'Evidence not bound to review revision: ' + path)
+        bodies[path] = blob(revision, path)
+        require(digest(bodies[path]) == sha, 'Evidence not bound to review revision: ' + path)
+        data = read_bytes(path)
+        if path in CURRENT_POLICY:
+            require(digest(data) == current[path]['sha256'], 'Stale working-tree evidence: '+path)
+            data = headers.historical(path, data)
+            if path == 'CONTRIBUTING.md':
+                data = data.removeprefix(headers.header(path).encode())
+        require(digest(data) == sha, 'Stale working-tree evidence: ' + path)
+
+    contributions = contribution_index(json.loads(read_bytes(CONTRIBUTIONS)))
 
     frozen_evidence = record['frozen_evidence_sha256']
     require(set(frozen_evidence) == {INVENTORY}, 'Frozen evidence set changed')
@@ -195,23 +245,27 @@ def check(record):
     mixed=scoped_review()
     for name, entry in mixed.items():
         require(entry['before']==survey['files'][name]['sha256'], 'Wrong mixed origin: '+name)
-        data=read_bytes(name)
+        data=headers.historical(name,read_bytes(name))
         require(snapshot_change(name,data)[0]==data, 'Expected preserved BSD and scoped notice: '+name)
     for name,entry in reviewed.items():
         require(entry['before']==survey['files'][name]['sha256'], 'Wrong historical hash: '+name)
-        data=read_bytes(name)
+        data=headers.historical(name,read_bytes(name))
         require(native_header_change(name,data)[0]==data, 'Expected reviewed native header: '+name)
     for row in results:
         if row['path'] in corrected:
             row.update(status='reviewed-pb-capsule', current_sha256=corrected[row['path']],
                        authority_record='docs/licensing/capsule-origin-20261214.json')
         elif row['path'] in reviewed:
-            row.update(status='reviewed-pb-native',current_sha256=reviewed[row['path']]['after'],
+            row.update(status='reviewed-pb-native',current_sha256=headers.live_hash(row['path'],reviewed[row['path']]['after']),
                        authority_record='docs/licensing/native-bsd-review.json')
     accounted = set(corrected) | set(reviewed) | set(mixed)
+    for name, item in headers.bsd_closeout()['retained'].items():
+        require(digest(read_bytes(name)) == headers.live_hash(name,item['before']),
+                'Retained BSD input changed: '+name)
+        accounted.add(name)
     drift=[row for row in drift if row['path'] not in accounted]
     return dict(evidence_consistent=True, rights_confirmed=False, authorization_granted=False,
-                bsd_files_checked=221, frozen_priority_entries=12,
+                contribution_entries=len(contributions), bsd_files_checked=221, frozen_priority_entries=12,
                 priority_unconfirmed=sum(row['status']=='unconfirmed' for row in results),
                 current_native_reviewed=len(reviewed),
                 current_mixed_reviewed=len(mixed),
@@ -226,9 +280,22 @@ def draft_schedule(paths):
     inventory = blob(revision, INVENTORY)
     files = json.loads(inventory)['files']
     working = json.loads(read_bytes(INVENTORY))['files']
+    register = read_bytes(CONTRIBUTIONS)
+    contributions = contribution_index(json.loads(register))
+    if revision != POLICY_BASE:
+        require(git('merge-base', POLICY_BASE, revision).decode().strip() == POLICY_BASE,
+                'Policy baseline outside history')
+        require(blob(revision, CONTRIBUTIONS) == register, 'Commit contribution review first')
+    # An author may document their own rights without a self-CLA. Neither the
+    # Git identity nor a header revision establishes that authority.
+    blocked = {path for (path, _), row in contributions.items()
+               if row['status'] not in ('cla-verified', 'author-verified')}
     selected = {}
     for name in paths:
         require(name in files and name not in selected, 'Expected unique, listed source path: '+name)
+        require(name not in blocked, 'AGPL-only or unverified contribution: ' + name)
+        require(all((name, commit) in contributions for commit in path_changes(name)),
+                'Missing contribution review: ' + name)
         row = files[name]
         require(working.get(name)==row, 'Commit changed scope first: '+name)
         group = row['group']
@@ -242,6 +309,7 @@ def draft_schedule(paths):
                               holder=None, authority_evidence=None, authorized_uses=[])
     require(selected, 'Empty draft')
     return dict(status='unsigned-review-draft', revision=revision, inventory_sha256=digest(inventory),
+                contribution_register_sha256=digest(register),
                 files=selected, authorization_granted=False, unlisted_and_third_party='excluded',
                 previous_grants='preserved', mali_linking_exception_included=False)
 

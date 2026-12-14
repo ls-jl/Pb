@@ -9,6 +9,9 @@
 
 > 本版本基于 Pb 修改，由【发布方】独立维护和分发，并非 Pb 官方版本。
 
+独立扩展和自托管扩展源也可如实标注“兼容 Pb，由【运营方】提供”。请区分自己的
+下载、更新和支持入口与项目服务；兼容性说明不表示官方审核或服务接入许可。
+
 **说明来源与代表官方是两回事。** 代码许可、CLA 或单独代码授权本身不授予以 Pb 名义
 运营、把 Pb 图标用作自身产品标识、使用官方认证标记或声称获得项目背书的权利。涉及
 需要许可的品牌使用，请先通过[公开联系入口](https://github.com/ls-jl)询问，说明拟用的名称
@@ -32,6 +35,11 @@ made and maintains it. For example:
 
 > Based on Pb. Independently maintained and distributed by [publisher].
 > This is not an official Pb release.
+
+Independent extensions and self-hosted extension feeds can likewise state
+“Compatible with Pb, provided by [operator]” when accurate. Distinguish your
+download, update and support channels from project services. Compatibility
+does not imply official review or permission to access a service.
 
 **Attribution is not endorsement.** Neither a code license, a CLA nor a
 separate code agreement by itself authorizes operating as Pb, adopting the

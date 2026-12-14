@@ -37,7 +37,7 @@ class LegacyHeaders(unittest.TestCase):
                          dict(full=41,part=196,map=127,sidecar=1,preserve=55))
         inventory = json.loads((h.ROOT/'docs/licensing/copyright-scope.json').read_bytes())['files']
         for name,row in doc['files'].items():
-            data = (h.ROOT/name).read_bytes()
+            data = h.historical(name,(h.ROOT/name).read_bytes())
             decision = row['decision']
             scope = doc['scopes'][row['scope']]
             self.assertTrue(scope['zh'] and scope['en'])
@@ -51,7 +51,7 @@ class LegacyHeaders(unittest.TestCase):
                     self.assertEqual((decision,row['scope']),('map','bsd'))
                     self.assertEqual(h.sha(data.splitlines()[row['line']-1]),row['line_sha256'])
                 continue
-            self.assertEqual(h.check_file(name,h.reviewed()[name],data),data)
+            self.assertEqual(h.check_file(name,h.original_index()['files'][name],data),data)
             head = h.header(name) if decision=='full' else h.contribution_header(name)
             self.assertEqual(data.count(head.encode()),1)
             original = data.replace(head.encode(),b'',1)
