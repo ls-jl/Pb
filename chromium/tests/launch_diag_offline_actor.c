@@ -16,6 +16,7 @@
  * Invoke in an owned tmpfs directory with an empty assets path, the packaged
  * worker renamed "worker", and a fixture consent epoch. No real credentials.
  */
+#include <fcntl.h>
 #include <stdint.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
@@ -23,6 +24,8 @@
 #include <unistd.h>
 
 int main(void) {
+    int grant=open("auto-network.v1",O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC,0600);
+    if(grant<0 || write(grant,"allow",5)!=5 || close(grant))return 10;
     int pair[2],status;
     if(socketpair(AF_UNIX,SOCK_SEQPACKET|SOCK_CLOEXEC,0,pair))return 2;
     pid_t child=fork();if(child<0)return 3;

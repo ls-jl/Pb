@@ -20,8 +20,8 @@ See LICENSE and LICENSES/Pb-Mali-Linking-Exception-1.0.txt.
         <div v-if="diagInfo" class="consent-panel">
           <text class="consent-purpose">是否允许上传匿名诊断数据？</text>
           <text class="section-label">默认关闭。开启有助于开发者定位黑屏、无声、触摸和 GPU 故障；仅自动发送启动诊断及严重异常，不持续上传浏览过程。设置中可随时关闭。</text>
-          <text class="section-label">本地始终保留最近 2 MiB 运行日志，关闭自动上传仍可手动发送。不含设备唯一标识、输入、触摸轨迹、网址、Cookie 或音视频；摄像头和麦克风只查能力，必要时只读检查 boot 固件摘要，不上传分区内容。服务器可见来源 IP，已发送报告无法撤回。</text>
-          <text class="section-label">更新服务器异常报告不含设备信息，仍会独立发送。</text>
+          <text class="section-label">默认在本机保留最近最多 2 MiB 运行日志，可在「隐私与联网」中停写或清空。不含设备唯一标识、输入、触摸轨迹、网址、Cookie 或音视频；摄像头和麦克风只查能力，必要时只读检查 boot 固件摘要，不上传分区内容。服务器可见来源 IP，已发送报告无法撤回。</text>
+          <text class="section-label">启动页上传不跟随浏览器代理。代理开启或状态不明时暂停自动上传。更新服务器异常报告不含设备信息，默认开启，可单独关闭。</text>
           <div class="button-row">
             <text v-if="diagConsent !== 'on'" class="consent-button consent-accept" @click="chooseDiagnostics(true)">开启</text>
             <text class="consent-button" @click="chooseDiagnostics(false)">{{ diagConsent === 'on' ? '关闭自动上传' : '暂不开启' }}</text>
@@ -29,7 +29,7 @@ See LICENSE and LICENSES/Pb-Mali-Linking-Exception-1.0.txt.
         </div>
         <div v-if="uploadConfirm" class="consent-panel">
           <text class="consent-purpose">上传本次运行日志？</text>
-          <text class="section-label">发送最近最多 2 MiB 经脱敏的运行记录及设备能力摘要，帮助开发者定位故障。不包含网址、输入、Cookie 或音视频。仅授权本次，不开启自动上传；服务器可见来源 IP，已发送内容无法撤回。</text>
+          <text class="section-label">发送最近最多 2 MiB 经脱敏的运行记录及设备能力摘要，帮助开发者定位故障。不包含网址、输入、Cookie 或音视频。仅授权本次，不开启自动上传。本次上传可能绕过浏览器代理直连，服务器可见来源 IP，已发送内容无法撤回。</text>
           <div class="button-row">
             <text class="consent-button consent-accept" @click="confirmLogUpload()">确认上传</text>
             <text class="consent-button" @click="uploadConfirm = false">取消</text>
@@ -62,7 +62,7 @@ See LICENSE and LICENSES/Pb-Mali-Linking-Exception-1.0.txt.
           <text class="consent-button" @click="requestLogUpload()">上传运行日志</text>
           <text v-if="manualBusy" class="consent-button" @click="diagnostics('cancelManual')">取消上传</text>
         </div>
-        <text class="section-label">本地 {{ logSizeText }} / 2 MiB</text>
+        <text class="section-label">本地 {{ logSizeText }} / 2 MiB{{ logEnabled ? '' : ' · 已停止保存' }}</text>
         <text v-if="logStorageError" class="detail">日志保存异常；已有完整记录会保留，请检查存储空间。</text>
         <text v-if="consentStorageError" class="detail">授权未能保存，自动上传保持关闭，请重试。</text>
         <text v-if="manualMessage" class="section-label">{{ manualMessage }}</text>
@@ -100,6 +100,8 @@ export default {
       feedback: '',
       diagOwner: '',
       logSizeText: '0 KiB',
+      logEnabled: true,
+      logEmpty: false,
       logStorageError: false,
       consentStorageError: false,
       uploadConfirm: false,
@@ -157,6 +159,8 @@ export default {
         this.logStorageError = result.logStorageError === true
         this.consentStorageError = result.consentStorageError === true
         const bytes = Number(result.logBytes)
+        this.logEnabled = result.logEnabled !== false
+        this.logEmpty = bytes === 0
         this.logSizeText = Number.isFinite(bytes) && bytes >= 0 ? Math.ceil(bytes / 1024) + ' KiB' : '未知'
         const manual = /^([0-9a-f]{8}):(waiting|uploading|success|failed|storage|unconfigured|empty|cancelled|busy):([0-9]{1,8}):([0-9]{1,3})$/.exec(result.manualStatus || '')
         this.manualBusy = !!manual && (manual[2] === 'waiting' || manual[2] === 'uploading')
@@ -222,6 +226,10 @@ export default {
     },
     requestLogUpload() {
       if (this.manualBusy) return
+      if (this.logEmpty) {
+        this.manualMessage = '暂无可上传日志'
+        return
+      }
       if (this.diagUploadConfigured !== true) {
         this.manualMessage = '此安装包未配置上传凭据，无法上传日志'
         return

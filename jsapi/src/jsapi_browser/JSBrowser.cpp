@@ -622,16 +622,18 @@ public:
         if (op == "browserTermsV1") {
             const bool noSandbox = getBoolProperty(ctx, info[0], "noSandbox", false);
             const bool maliOnly = getBoolProperty(ctx, info[0], "maliOnly", false);
-            const std::string path = data + "/browser/browser-terms.v1";
-            const std::string scope = std::string(noSandbox ? "unsandboxed" : "standard")
+            const std::string path = data + "/browser/browser-terms.v1.1";
+            const std::string scope = std::string("1.1:") + (noSandbox ? "unsandboxed" : "standard")
                 + (maliOnly ? ":mali-only" : ":generic");
             const bool confirmed = getBoolProperty(ctx, info[0], "confirmed", false);
-            info.GetReturnValue().Set(confirmed ? writeFileAtomic(path, scope)
-                                                : readPrivateControlFile(path) == scope);
+            const bool saved=confirmed ? writeFileAtomic(path, scope) : readPrivateControlFile(path)==scope;
+            termsAccepted_=confirmed || saved;
+            info.GetReturnValue().Set(saved);
             return;
         }
         const auto owner=getStringProperty(ctx,info.Length()?info[0]:JS_UNDEFINED,"owner","");
         bool uiConfirmed=false;
+        const bool polling=op=="poll";
         if(op=="poll") {
             if(owner.empty() || owner!=launchCode_){info.GetReturnValue().Set("");return;}
             pen::launch_ui::Request request;
@@ -651,7 +653,21 @@ public:
         }
         if(op=="end"){
             if(owner==launchCode_){
-                launchDiag_.stop();manualDiag_.stop();launchCode_.clear();
+                launchArmed_=false;
+                termsAccepted_=false;
+                launchDiag_.stop();manualDiag_.stop();
+                int root=pen::private_state::Directory(work);
+                if(root>=0){
+                    if(validSessionId(activeSession_) && validSessionId(owner) &&
+                        pen::private_state::Read(root,"browser-session",32)==activeSession_ &&
+                        pen::private_state::Read(root,"launch-bind.v1",64)==owner+activeSession_){
+                        unlinkat(root,"auto-network.v1",0);
+                        unlinkat(root,"launch-bind.v1",0);
+                        unlinkat(root,"launch-input.v1",0);
+                    }
+                    close(root);
+                }
+                launchCode_.clear();
                 if(!manualEpoch_.empty() && process::readSessionValue(dir,"manual-upload")==manualEpoch_)
                     writeFileAtomic(dir+"/manual-upload","off",0600,true);
                 if(validSessionId(manualCode_)){
@@ -710,18 +726,42 @@ public:
         pen::run_log::Journal logs(work);
         bool logWriteOk=true;
         if(op=="open" || op=="start")logWriteOk=logs.Append(op=="open"?"Pen local: application-open":"Pen local: start-requested",true);
-        if(uploadConfigured && consentOk && consent.enabled() && !cleanupPending && !manualDiag_.active() &&
-            (op=="open" || op=="enable" || op=="start")){
-            if(launchCode_.empty())process::newSessionId(launchCode_);
-            if(validSessionId(launchCode_) && launchDiag_.open(work,workspace+"/assets",launchCode_,consent.epoch) && op=="start")
-                launchDiag_.click();
+        // The first frame may not know the active Profile or OS route yet.
+        // Discard a previous process's grant before waiting for this Window.
+        if(op=="start" && !owner.empty() && owner==launchCode_){
+            launchDiag_.stop();
+            timespec now{};
+            launchArmed_=termsAccepted_ && !clock_gettime(CLOCK_MONOTONIC,&now) &&
+                (unlink((work+"/auto-network.v1").c_str())==0 || errno==ENOENT) &&
+                uploadConfigured && consentOk && consent.enabled() && !cleanupPending;
+            launchClick_=uint64_t(now.tv_sec)*1000000000+now.tv_nsec;
+            launchAttempted_=false;
+        }
+        if(polling && launchArmed_){
+            int root=pen::private_state::Directory(work);
+            timespec now{};
+            const bool canStart=!clock_gettime(CLOCK_MONOTONIC,&now) &&
+                uint64_t(now.tv_sec)*1000000000+now.tv_nsec-launchClick_<60000000000ULL;
+            const bool allowed=root>=0 &&
+                validSessionId(activeSession_) &&
+                pen::private_state::Read(root,"launch-bind.v1",64)==launchCode_+activeSession_ &&
+                pen::private_state::Read(root,"browser-session",32)==activeSession_ &&
+                pen::private_state::Read(root,"auto-network.v1",5)=="allow";
+            if(root>=0)close(root);
+            if(!allowed || !consentOk || !consent.enabled() || cleanupPending){
+                launchDiag_.stop();
+            }else if(canStart && !launchAttempted_ && uploadConfigured && !manualDiag_.active() && validSessionId(launchCode_)){
+                launchAttempted_=true;
+                if(launchDiag_.open(work,workspace+"/assets",launchCode_,consent.epoch))launchDiag_.click(launchClick_);
+            }
         }
         if(op=="cancelManual" && owner==launchCode_){
             manualDiag_.stop();
             if(consentDir>=0)pen::private_state::Atomic(consentDir,"manual-upload","off");
         }
         bool manualRequestError=false;
-        if(op=="manualUpload" && owner==launchCode_ && !owner.empty() && uploadConfigured &&
+        if(op=="manualUpload" && !logs.Bytes())manualRequestError=true;
+        else if(op=="manualUpload" && owner==launchCode_ && !owner.empty() && uploadConfigured &&
             (uiConfirmed || getBoolProperty(ctx,info[0],"confirmed",false)) && !manualDiag_.active()){
             launchDiag_.stop();manualDiag_.stop();
             if(process::newSessionId(manualCode_) && process::newSessionId(manualEpoch_) && consentDir>=0 &&
@@ -758,6 +798,7 @@ public:
             "\",\"startupPolicy\":\"consent-v2"+
             "\",\"uploadConfigured\":"+(uploadConfigured?"true":"false")+
             ",\"manualStatus\":\""+manualStatus+"\",\"logBytes\":"+std::to_string(logs.Bytes())+
+            ",\"logEnabled\":"+(logs.Enabled()?"true":"false")+
             ",\"logStorageError\":"+((!logs.valid() || !logWriteOk || manualStatusWriteFailed ||
                 logState=="storage" || logState=="starting")?"true":"false")+
             ",\"consentStorageError\":"+(consentOk?"false":"true")+
@@ -1067,6 +1108,14 @@ public:
             }
             env["CHROMIUM_PARENT_SOCKET"]=socket;
             env["CHROMIUM_PARENT_ROTATION"]=std::to_string(frameworkRotation);
+        }
+        // Weston maps this once during startup. Keep it inactive until both
+        // the native network policy and the independent consent check pass.
+        unlink((workdir+"/launch-input.v1").c_str());
+        unlink((workdir+"/launch-bind.v1").c_str());
+        if(launchArmed_ && validSessionId(launchCode_)) {
+            launchArmed_=writeFileAtomic(workdir+"/launch-input.v1",std::string(sizeof(pen_launch_input),'\0'),0600,false) &&
+                writeFileAtomic(workdir+"/launch-bind.v1",launchCode_+session,0600,false);
         }
         process::Identity identity;
         const bool spawned = process::spawnSupervisor(runtime, workdir, log,
@@ -1740,6 +1789,8 @@ private:
     LaunchDiagnostics manualDiag_;
     std::string manualCode_,manualEpoch_;
     std::string launchCode_;
+    bool termsAccepted_=false,launchArmed_=false,launchAttempted_=false;
+    uint64_t launchClick_=0;
     std::string launchUiRequest_;
     std::string launchUiStatus_;
     std::unique_ptr<hostinput::Observer> hostInputState_;

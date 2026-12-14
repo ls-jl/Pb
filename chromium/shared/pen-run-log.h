@@ -119,10 +119,46 @@ inline std::string Sanitize(std::string line) {
 class Journal {
  public:
   explicit Journal(const std::string& work) {
-    int parent=private_state::Directory(work);dir_=private_state::Child(parent,"run-logs");if(parent>=0)close(parent);
+    parent_=private_state::Directory(work);dir_=private_state::Child(parent_,"run-logs");
   }
-  ~Journal(){if(dir_>=0)close(dir_);}
+  ~Journal(){if(dir_>=0)close(dir_);if(parent_>=0)close(parent_);}
+  Journal(const Journal&)=delete;
+  Journal& operator=(const Journal&)=delete;
   bool valid()const{return dir_>=0;}
+  bool SetEnabled(bool enabled) {
+    if(dir_<0)return false;
+    private_state::Lock lock(dir_,"lock",true);if(!lock)return false;
+    return SetLocked(enabled);
+  }
+  bool Enabled()const{return !RecordingEpoch().empty();}
+  // A recorder binds partial lines and deferred counters to this epoch.
+  std::string RecordingEpoch()const {
+    if(dir_<0)return {};
+    private_state::Lock lock(dir_,"lock",true);if(!lock)return {};
+    return EpochLocked();
+  }
+  // Explicit uploads may use retained records across pause/resume, never clear.
+  std::string ClearEpoch()const {
+    if(dir_<0)return {};
+    private_state::Lock lock(dir_,"lock",true);if(!lock)return {};
+    return ReadEpochLocked("clear-epoch");
+  }
+  bool Clear() {
+    if(dir_<0)return false;
+    private_state::Lock lock(dir_,"lock",true);if(!lock)return false;
+    // Invalidate buffered input before deleting even torn/unscannable slots.
+    const auto epoch=private_state::Id();
+    if(epoch.empty() || !private_state::Atomic(dir_,"clear-epoch",epoch) ||
+       !SetLocked(!EpochLocked().empty()))return false;
+    bool ok=true;
+    for(size_t i=0;i<kSlots;++i)
+      if(unlinkat(dir_,Name(i).c_str(),0) && errno!=ENOENT)ok=false;
+    for(const char* name:{"chromium.log","weston.log","browser.previous-run.json",
+                          "browser.unreceipted-run.json",".browser.previous-run.tmp"})
+      if(unlinkat(parent_,name,0) && errno!=ENOENT)ok=false;
+    if(fsync(parent_))ok=false;
+    return !fsync(dir_) && ok;
+  }
   size_t Bytes()const {
     if(dir_<0)return 0;
     private_state::Lock lock(dir_,"lock");if(!lock)return 0;
@@ -137,10 +173,12 @@ class Journal {
     if(fd>=0)close(fd);
     return ok;
   }
-  bool Append(const std::string& input,bool durable=false) {
-    const auto line=Sanitize(input);if(line.empty())return true;
+  bool Append(const std::string& input,bool durable=false,const std::string* expected=nullptr) {
     if(dir_<0)return false;
     private_state::Lock lock(dir_,"lock",true);if(!lock)return false;
+    const auto epoch=EpochLocked();
+    if(epoch.empty() || (expected && *expected!=epoch))return true;
+    const auto line=Sanitize(input);if(line.empty())return true;
     auto rows=Scan();uint64_t seq=rows.empty()?1:rows.back().first;
     auto name=Name(seq);auto body=rows.empty()?std::string():private_state::Read(dir_,name.c_str(),kSegment);
     auto last=body.rfind('\n');if(last!=std::string::npos)body.resize(last+1);else body.clear();
@@ -165,8 +203,21 @@ class Journal {
   }
   std::string Snapshot(size_t limit=kLimit)const {
     if(dir_<0 || !limit)return {};
-    limit=std::min(limit,kLimit);
     private_state::Lock lock(dir_,"lock",true);if(!lock)return {};
+    return SnapshotLocked(limit);
+  }
+  // Legacy evidence has no epoch. Once recording is controlled, use only
+  // current journal records. Keep archival publication inside the same lock.
+  template<class Consumer>
+  void WithEvidence(size_t limit,Consumer consume)const {
+    if(dir_<0)return consume(std::string(),false);
+    private_state::Lock lock(dir_,"lock",true);
+    const auto epoch=lock?EpochLocked():std::string();
+    consume(epoch.empty()?std::string():SnapshotLocked(limit),epoch=="initial");
+  }
+ private:
+  std::string SnapshotLocked(size_t limit)const {
+    limit=std::min(limit,kLimit);
     const auto rows=Scan();std::vector<std::string> chunks;size_t total=0;
     for(auto row=rows.rbegin();row!=rows.rend() && total<limit+kLine;++row) {
       auto body=private_state::Read(dir_,Name(row->first).c_str(),kSegment);
@@ -178,7 +229,18 @@ class Journal {
     if(out.size()>limit){out.erase(0,out.size()-limit);auto end=out.find('\n');if(end!=std::string::npos)out.erase(0,end+1);else out.clear();}
     return out;
   }
- private:
+  std::string EpochLocked()const {return ReadEpochLocked("recording");}
+  std::string ReadEpochLocked(const char* name)const {
+    struct stat st{};
+    if(fstatat(dir_,name,&st,AT_SYMLINK_NOFOLLOW))
+      return errno==ENOENT?"initial":"";
+    const auto state=private_state::Read(dir_,name,32);
+    return private_state::IsId(state)?state:std::string();
+  }
+  bool SetLocked(bool enabled) {
+    const auto state=enabled?private_state::Id():std::string("off");
+    return !state.empty() && private_state::Atomic(dir_,"recording",state);
+  }
   static std::string Name(uint64_t seq){return "segment-"+std::to_string(seq%kSlots);}
   static std::string Header(uint64_t seq){return "PENLOG1 "+std::to_string(seq)+"\n";}
   std::vector<std::pair<uint64_t,size_t>> Scan()const {
@@ -201,6 +263,6 @@ class Journal {
     }
     std::sort(rows.begin(),rows.end());return rows;
   }
-  int dir_=-1;
+  int parent_=-1,dir_=-1;
 };
 }} // namespace pen::run_log

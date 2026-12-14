@@ -60,7 +60,10 @@ class WorkerTests(unittest.TestCase):
             'int dir=open(a[2],O_RDONLY|O_DIRECTORY|O_CLOEXEC);'
             'return !launch::atomicText(dir,"browser-renderer",std::string((char*)b,sizeof(b)));}\n'
             'int main(int n,char** a){if(n==4 && !strcmp(a[1],"--outcome"))return outcome(a);'
+            'if(n==2 && !strcmp(a[1],"--meter-size")){printf("%zu",sizeof(pen_launch_input));return 0;}'
             'if(n==3 && !strcmp(a[1],"--record"))return launch::record(a[2]);'
+            'if(n==3 && !strcmp(a[1],"--clear-log"))return !pen::run_log::Journal(a[2]).Clear();'
+            'if(n==3 && !strcmp(a[1],"--pause-log"))return !pen::run_log::Journal(a[2]).SetEnabled(false);'
             'if(n==4 && !strcmp(a[1],"--append-log")){pen::run_log::Journal j(a[2]);return !j.Append(a[3],true);}'
             'if(n==3 && !strcmp(a[1],"--audio-findings")){printf("%u\\n",launch::audioFindings(a[2]));return 0;}'
             'if(n==3 && !strcmp(a[1],"--fill-log")){pen::run_log::Journal j(a[2]);'
@@ -107,6 +110,8 @@ class WorkerTests(unittest.TestCase):
             dict(endpoint='https://cdn.ls-jl.cn/api/logs', token='test-only'*5)))
         self.private(self.assets/'browser-app.json', '{"version":"1.1.0"}')
         self.rows = []
+        self.policy = self.work/'auto-network.v1'
+        self.hold_response = False
         self.response = (201, b'{"ok":true}', {})
         case = self
 
@@ -117,6 +122,10 @@ class WorkerTests(unittest.TestCase):
             def do_POST(self):
                 data = gzip.decompress(self.rfile.read(int(self.headers['Content-Length'])))
                 case.rows.append((time.monotonic(), json.loads(data), data, dict(self.headers)))
+                if case.hold_response:
+                    self.connection.settimeout(6)
+                    self.connection.recv(1)
+                    return
                 status, body, headers = case.response
                 self.send_response(status)
                 self.send_header('Content-Length', str(len(body)))
@@ -138,9 +147,11 @@ class WorkerTests(unittest.TestCase):
         path.write_text(value)
         path.chmod(0o600)
 
-    def launch(self):
+    def launch(self, *, grant=True, code=None):
+        if grant:
+            self.private(self.policy, 'allow')
         host, child = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
-        code = uuid.uuid4().hex
+        code = code or uuid.uuid4().hex
         self.proc = subprocess.Popen([self.worker, self.work, self.assets, code, self.epoch,
                                      f'https://127.0.0.1:{self.server.server_port}/api/logs'],
                                     stdin=child)
@@ -154,6 +165,31 @@ class WorkerTests(unittest.TestCase):
         while not predicate() and time.monotonic()<deadline:
             time.sleep(.04)
         self.assertTrue(predicate())
+
+    def test_policy_after_browser_start_uses_only_the_bound_session(self):
+        session, code = uuid.uuid4().hex, uuid.uuid4().hex
+        self.private(self.work/'browser-session', session)
+        self.private(self.work/'launch-bind.v1', code+session)
+        self.private(self.work/'gpu-profile', 'cpu-fallback')
+        self.private(self.assets/'browser-launch-contract.json', json.dumps(dict(runtime_manifest_sha256='a'*64)))
+        wrong, _ = self.launch()
+        self.assertNotEqual(self.proc.wait(5),0)
+        wrong.close()
+        self.assertEqual(self.rows,[])
+        meter=self.work/'launch-input.v1'
+        size=int(subprocess.check_output([self.worker,'--meter-size'],timeout=5))
+        self.private(meter,'\0'*size)
+        inode=meter.stat().st_ino
+        host,_=self.launch(code=code)
+        host.send(struct.pack('=Q', time.monotonic_ns()-1000000000))
+        self.wait(lambda: len(self.rows)>=1)
+        subprocess.run([self.worker,'--trace',self.work,session],check=True,timeout=5)
+        self.wait(lambda:any(row[1]['report']=='gpu-startup' for row in self.rows))
+        first=next(row[1] for row in self.rows if row[1]['report']=='gpu-startup')
+        self.assertIn('timeout',[e['result'] for r in first['gpu_trace'] for e in r['events']])
+        self.assertEqual(meter.stat().st_ino,inode)
+        host.close()
+        self.assertEqual(self.proc.wait(5),0)
 
     def test_gpu_probe_reason_survives_log_noise_and_is_bound_to_the_session(self):
         session=uuid.uuid4().hex
@@ -184,6 +220,42 @@ class WorkerTests(unittest.TestCase):
         host, code = self.launch()
         self.wait(lambda: (self.work/'launch-input.v1').exists())
         return host,code
+
+    def test_auto_requires_exact_private_grant(self):
+        for value in (None, '', 'allow\n', 'allow\0', 'deny', 'allow'):
+            with self.subTest(value=value):
+                if value is not None:
+                    self.private(self.policy, value)
+                if value == 'allow':
+                    self.policy.chmod(0o644)
+                host, _ = self.launch(grant=False)
+                self.assertEqual(self.proc.wait(2), 2)
+                host.close()
+                self.assertFalse((self.work/'launch-input.v1').exists())
+                self.assertFalse((self.diag/'launch-rate.sqlite').exists())
+        self.assertFalse(self.rows)
+
+    def test_auto_replacement_before_click_is_terminal(self):
+        host, _ = self.begin_beta()
+        replacement = self.work/'replacement'
+        for value in ('deny', 'allow'):
+            self.private(replacement, value)
+            replacement.replace(self.policy)
+        self.assertEqual(self.proc.wait(2), 0)
+        self.assertFalse((self.work/'launch-input.v1').exists())
+        self.assertFalse(self.rows)
+        host.close()
+
+    def test_auto_revoke_stops_sampling_and_pending_post(self):
+        self.hold_response = True
+        host, _ = self.begin_beta()
+        host.send(struct.pack('=Q', time.monotonic_ns()))
+        self.wait(lambda: len(self.rows)==1)
+        self.policy.unlink()
+        self.wait(lambda: not (self.work/'launch-input.v1').exists(), seconds=1)
+        self.assertEqual(self.proc.wait(3), 0)
+        self.assertEqual(len(self.rows), 1)
+        host.close()
 
     def test_real_minute(self):
         host,code=self.begin_beta()
@@ -404,6 +476,21 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual((self.diag/'device-consent-v2').read_text(), 'v2 off '+self.epoch)
         host.close()
 
+    def test_record_clear_discards_partial_line_and_pending_count(self):
+        with subprocess.Popen([self.worker, '--record', self.work], stdin=subprocess.PIPE) as process:
+            process.stdin.write(b'console omitted\nPen local: code=101\nPen local: code=')
+            process.stdin.flush()
+            segment = self.work/'run-logs'/'segment-1'
+            self.wait(lambda: segment.exists() and 'code=101' in segment.read_text())
+            subprocess.run([self.worker, '--clear-log', self.work], check=True)
+            process.communicate(b'102\nPen local: code=103\n', timeout=5)
+            self.assertEqual(process.returncode, 0)
+            text = segment.read_text()
+            self.assertIn('code=103', text)
+            self.assertNotIn('code=102', text)
+            self.assertNotIn('code=101', text)
+            self.assertNotIn('omitted_records', text)
+
     def test_record_process_preserves_crash_output_and_no_network(self):
         process = subprocess.Popen([self.worker, '--record', self.work], stdin=subprocess.PIPE)
         process.stdin.write(b'Pen local: supervisor-start-failed\nconsole https://private.invalid/ secret\n')
@@ -414,6 +501,43 @@ class WorkerTests(unittest.TestCase):
         self.assertIn('supervisor-start-failed', text)
         self.assertNotIn('secret', text)
         self.assertEqual(self.rows, [])
+
+    def test_manual_clear_blocks_legacy_evidence_and_old_records(self):
+        subprocess.run([self.worker, '--append-log', self.work, 'Pen local: code=101'], check=True)
+        subprocess.run([self.worker, '--clear-log', self.work], check=True)
+        self.private(self.work/'chromium.log', 'Pen audio backend: firmware ALSA binding unavailable\n')
+        self.assertEqual(int(subprocess.check_output([self.worker, '--audio-findings', self.work])), 0)
+        host, _ = self.manual()
+        self.assertNotEqual(self.proc.wait(5), 0)
+        self.assertIn(':empty:', (self.diag/'manual-status').read_text())
+        self.assertEqual(self.rows, [])
+        host.close()
+        subprocess.run([self.worker, '--append-log', self.work, 'Pen local: code=102'], check=True)
+        host, _ = self.manual()
+        self.assertEqual(self.proc.wait(5), 0)
+        self.assertEqual(self.rows[0][1]['log'], 'Pen local: code=102\n')
+        host.close()
+
+    def test_manual_paused_upload_uses_only_retained_records(self):
+        subprocess.run([self.worker, '--append-log', self.work, 'Pen local: code=101'], check=True)
+        subprocess.run([self.worker, '--pause-log', self.work], check=True)
+        subprocess.run([self.worker, '--append-log', self.work, 'Pen local: code=102'], check=True)
+        host, _ = self.manual()
+        self.assertEqual(self.proc.wait(5), 0)
+        self.assertEqual(self.rows[0][1]['log'], 'Pen local: code=101\n')
+        host.close()
+
+    def test_manual_clear_cancels_pending_retry(self):
+        self.response = (429, b'{}', {'Retry-After':'90'})
+        subprocess.run([self.worker, '--append-log', self.work, 'Pen local: code=101'], check=True)
+        subprocess.run([self.worker, '--pause-log', self.work], check=True)
+        host, code = self.manual()
+        self.wait(lambda: len(self.rows)==1)
+        subprocess.run([self.worker, '--clear-log', self.work], check=True)
+        self.assertNotEqual(self.proc.wait(5), 0)
+        self.assertIn(':cancelled:', (self.diag/'manual-status').read_text())
+        self.assertFalse((self.diag/('launch-'+code)).exists())
+        host.close()
 
     def test_manual_cancel_during_rate_limit_preserves_local_log(self):
         self.response = (429, b'{}', {'Retry-After':'90'})

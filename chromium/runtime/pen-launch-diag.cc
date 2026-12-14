@@ -30,6 +30,7 @@
 #include <poll.h>
 #include <sqlite3.h>
 #include <sys/file.h>
+#include <sys/inotify.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/utsname.h>
@@ -293,8 +294,10 @@ enum AudioFinding : unsigned {
     PlaybackDropFailed, PlaybackWriteFailed, PlaybackUnderrun, AudioFindings
 };
 unsigned audioFindings(const S& work){
-    S log=pen::run_log::Journal(work).Snapshot(64*1024);
-    if(log.empty())log=logTail(work+"/chromium.log");
+    S log;
+    pen::run_log::Journal(work).WithEvidence(64*1024,[&](const S& current,bool legacy){
+        log=current.empty() && legacy?logTail(work+"/chromium.log"):current;
+    });
     static const char* patterns[]={
         "Pen audio backend: firmware ALSA with firmware PCM plugins",
         "Pen audio backend: firmware ALSA binding unavailable",
@@ -638,10 +641,27 @@ S bootAbiMarkers(Current current){
     return S("{\"complete_scan\":")+(finished?"true":"false")+
         ",\"observed\":"+names+"],\"abi_verified\":false}";
 }
+struct AutoPolicy {
+    const S path;
+    int fd=inotify_init1(IN_NONBLOCK|IN_CLOEXEC);
+    std::atomic<bool> ended{false};
+    explicit AutoPolicy(const S& work):path(work+"/auto-network.v1"){
+        if(fd<0 || inotify_add_watch(fd,path.c_str(),
+            IN_DONT_FOLLOW|IN_MODIFY|IN_ATTRIB|IN_MOVE_SELF|IN_DELETE_SELF)<0)ended=true;
+    }
+    ~AutoPolicy(){if(fd>=0)close(fd);}
+    bool allowed(){
+        // Never drain events: even a brief revocation ends this worker for good.
+        pollfd change{fd,POLLIN,0};
+        if(ended || readSmall(path,5,true)!="allow" || poll(&change,1,0)!=0)ended=true;
+        return !ended;
+    }
+};
+
 S bootReadback(const GpuEvidence& gpu,const S& work,const S& session,
-               const S& consent,const S& epoch,uint64_t deadline){
+               const S& consent,const S& epoch,uint64_t deadline,AutoPolicy& policy){
     auto current=[&] {
-        return nowNS()<deadline && readSmall(consent,37,true)==epoch && persistent(work) &&
+        return policy.allowed() && nowNS()<deadline && readSmall(consent,37,true)==epoch && persistent(work) &&
             readSmall(work+"/browser-session",32,true)==session &&
             readSmall(work+"/browser-ready",32,true)==session &&
             readSmall(work+"/browser-stop.request",32,true)!=session;
@@ -813,11 +833,17 @@ struct Http {
         }
         return len;
     }
-    struct Cancel {int fd; S path,epoch; std::atomic<bool>* ended;};
+    struct Cancel {
+        int fd; S path,epoch; std::atomic<bool>* ended; AutoPolicy* policy=nullptr;
+        const pen::run_log::Journal* manualJournal=nullptr;
+        S clearEpoch{};
+    };
     static int progress(void* ptr,curl_off_t,curl_off_t,curl_off_t,curl_off_t){
         auto& c=*static_cast<Cancel*>(ptr);
         pollfd p{c.fd,0,0};
-        return c.ended->load() || poll(&p,1,0)<0 || p.revents || readSmall(c.path,37,true)!=c.epoch;
+        return c.ended->load() || (c.policy && !c.policy->allowed()) ||
+            (c.manualJournal && c.manualJournal->ClearEpoch()!=c.clearEpoch) ||
+            poll(&p,1,0)<0 || p.revents || readSmall(c.path,37,true)!=c.epoch;
     }
     long post(const S& url,const S& ca,const S& token,const S& body,Cancel& cancel,S& reply,long& after,bool manual=false){
         if(!easy_init||!easy_setopt||!easy_perform||!easy_cleanup||!easy_getinfo||!slist_append||!slist_free_all)return 0;
@@ -981,8 +1007,14 @@ struct Meter {
     S path;
     pen_launch_input* data=nullptr;
     std::array<uint32_t,PEN_COUNTERS> last{};
-    void prepare(const S& work){
+    void prepare(const S& work,bool preallocated){
         path=work+"/launch-input.v1";
+        if(preallocated){
+            data=pen_launch_map(path.c_str());
+            // The host owns this path and may have already replaced it.
+            path.clear();
+            return;
+        }
         unlink(path.c_str());
         int fd=open(path.c_str(),O_RDWR|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600);
         if(fd<0)return;
@@ -1054,13 +1086,15 @@ int run(const S& work,const S& assets,const S& code,const S& epoch
 ){
     umask(0077);
     if(!id(code)||!id(epoch)||work.empty()||assets.empty()||work[0]!='/'||assets[0]!='/')return 2;
+    AutoPolicy policy(work);
+    if(!policy.allowed())return 2;
     Spool spool(work);DB json;Rate rate;
     if(spool.dir<0 || !json.open(":memory:",SQLITE_OPEN_READWRITE|SQLITE_OPEN_CREATE))return 2;
     // Only one host worker may own a meter or allocate a network slot.
     int owner=openat(spool.dir,"launch-worker.lock",O_RDWR|O_CREAT|O_NOFOLLOW|O_CLOEXEC,0600);
     if(owner<0 || flock(owner,LOCK_EX))return 2;
     S consent=spool.path+"/launch-consent";
-    auto permitted=[&]{return pen::device_consent::Permitted(spool.dir,epoch) &&
+    auto permitted=[&]{return policy.allowed() && pen::device_consent::Permitted(spool.dir,epoch) &&
         readSmall(consent,37,true)==epoch && persistent(work);};
     pollfd lifetime{STDIN_FILENO,0,0};
     if(poll(&lifetime,1,0)<0 || lifetime.revents || !permitted()||!rate.open(spool.path+"/launch-rate.sqlite"))return 2;
@@ -1069,7 +1103,9 @@ int run(const S& work,const S& assets,const S& code,const S& epoch
     if(token.size()<32 || token.size()>4096 ||
         token.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._~+/-=")!=S::npos)token.clear();
     auto initial=readSmall(work+"/browser-session",32,true);
-    Meter meter;meter.prepare(work);uint64_t start=0;
+    const auto binding=readSmall(work+"/launch-bind.v1",64,true);
+    if(!binding.empty() && (!id(initial) || binding!=code+initial))return 2;
+    Meter meter;meter.prepare(work,!binding.empty());uint64_t start=0;
     uint64_t nextSample=0,nextAudio=0;
     unsigned produced=0, queued=0, confirmed=0;
     const auto identity=gpuIdentity(json,assets);
@@ -1104,7 +1140,7 @@ int run(const S& work,const S& assets,const S& code,const S& epoch
     };
     auto pollStartup=[&](uint64_t now){
         const S session=readSmall(work+"/browser-session",32,true);
-        if(!id(session) || session==initial)return;
+        if(!id(session) || (binding.empty()? session==initial : session!=initial))return;
         auto gpu=gpuEvidence(work,session);
         const auto receipt=readSmall(work+"/browser-exit.json",4096,true);
         if(json.field("select json_extract(?1,'$.session')",{receipt})==session){
@@ -1127,7 +1163,7 @@ int run(const S& work,const S& assets,const S& code,const S& epoch
                 bootScheduled=true;bootSession=session;bootGeneration=latest.generation;
                 try{
                     bootJob=std::async(std::launch::async,bootReadback,latest,work,session,consent,epoch,
-                        start+60000000000ULL);
+                        start+60000000000ULL,std::ref(policy));
                 }catch(const std::system_error&){ /* Diagnostics must not affect browser usability. */ }
             }
         }
@@ -1201,16 +1237,16 @@ int run(const S& work,const S& assets,const S& code,const S& epoch
             atomicText(spool.dir,"last-auto-failure",key);
     }
     struct Reply {long status=0, delay=0; S text;};
-    std::atomic<bool> ended{false};
-    Http::Cancel stop{STDIN_FILENO,consent,epoch,&ended};
+    Http::Cancel stop{STDIN_FILENO,consent,epoch,&policy.ended,&policy};
     std::future<Reply> pending;
     Packet packet;uint64_t nextUpload=0,nextAuth=0;
     for(;;){
-        pollfd p{STDIN_FILENO,POLLIN,0};
-        int n=poll(&p,1,200);
+        pollfd events[]={{STDIN_FILENO,POLLIN,0},{policy.fd,POLLIN,0}};
+        auto& p=events[0];
+        int n=poll(events,2,200);
         if(n<0 && errno==EINTR)continue;
         uint64_t ns=nowNS();
-        if(n<0 || !ns)break;
+        if(n<0 || !ns || events[1].revents || !policy.allowed())break;
         if(ns>=nextAuth || p.revents){
             if(!permitted())break;
             nextAuth=ns+1000000000;
@@ -1229,6 +1265,7 @@ int run(const S& work,const S& assets,const S& code,const S& epoch
                 nextUpload=0;
             }
         }
+        if(!policy.allowed())break;
         if(start && !captureDone && ns>=nextSample){
             pollStartup(ns);nextSample=ns+400000000ULL;
             if(!(produced&(1u<<1)) && latest.terminal){
@@ -1267,7 +1304,7 @@ int run(const S& work,const S& assets,const S& code,const S& epoch
             if(spool.next(code,epoch,packet) && permitted() && rate.take(time(nullptr))){
                 pending=std::async(std::launch::async,[&]{
                     Http http;S gz;Reply r;
-                    if(gzip(packet.body,gz))r.status=http.post(
+                    if(gzip(packet.body,gz) && permitted())r.status=http.post(
 #ifdef PEN_LAUNCH_TEST
                         testEndpoint,
 #else
@@ -1280,11 +1317,12 @@ int run(const S& work,const S& assets,const S& code,const S& epoch
         }
         if(captureDone && !(queued&~confirmed) && !pending.valid() && !bootJob.valid())break;
     }
-    ended=true;
-    if(pending.valid())pending.wait();
+    policy.ended=true;
     if(meter.data)__atomic_store_n(&meter.data->active,0,__ATOMIC_RELEASE);
     // Keep ownership until the meter has been unlinked, including on Home.
     if(!meter.path.empty()){unlink(meter.path.c_str());meter.path.clear();}
+    if(pending.valid())pending.wait();
+    if(bootJob.valid())bootJob.wait();
     close(owner);return 0;
 }
 int record(const S& work) {
@@ -1293,22 +1331,28 @@ int record(const S& work) {
     const int dir=pen::private_state::Directory(work);
     auto status=[&](bool ok){if(dir>=0)pen::private_state::Atomic(dir,"run-log-status",ok?"ok":"storage");};
     bool healthy=journal.valid(),dirty=false;status(healthy);
-    S line;bool oversized=false;size_t omitted=0;uint64_t nextSync=0;
+    S line,epoch;bool oversized=false,discard=false;size_t omitted=0;uint64_t nextSync=0;
     std::array<char,8192> buffer{};
     for(;;){
         pollfd p{STDIN_FILENO,POLLIN,0};int rc=poll(&p,1,1000);
         if(rc<0 && errno==EINTR)continue;
         if(rc<0)break;
         if(p.revents){
+            const auto current=journal.RecordingEpoch();
+            if(current!=epoch){
+                discard=discard || !line.empty() || oversized;
+                line.clear();oversized=false;omitted=0;dirty=false;epoch=current;
+            }
             auto n=read(STDIN_FILENO,buffer.data(),buffer.size());
             if(n<0 && (errno==EINTR || errno==EAGAIN))continue;
             if(n<=0)break;
             for(ssize_t i=0;i<n;++i){
                 const char c=buffer[static_cast<size_t>(i)];
+                if(epoch.empty() || discard){discard=c!='\n';continue;}
                 if(c=='\n'){
                     auto safe=oversized?S():pen::run_log::Sanitize(line);
                     if(safe.empty())++omitted;
-                    else {healthy=journal.Append(safe,safe.find("failed")!=S::npos) && healthy;dirty=true;}
+                    else {healthy=journal.Append(safe,safe.find("failed")!=S::npos,&epoch) && healthy;dirty=true;}
                     line.clear();oversized=false;
                 }else if(line.size()<pen::run_log::kLine)line+=c;
                 else oversized=true;
@@ -1318,7 +1362,7 @@ int record(const S& work) {
         if(dirty && now>=nextSync){healthy=journal.Sync() && healthy;status(healthy);nextSync=now+1000000000ULL;dirty=false;}
     }
     if(!line.empty() || oversized)++omitted;
-    if(omitted)healthy=journal.Append("Pen local: omitted_records="+std::to_string(omitted),true) && healthy;
+    if(omitted)healthy=journal.Append("Pen local: omitted_records="+std::to_string(omitted),true,&epoch) && healthy;
     healthy=journal.Sync() && healthy;status(healthy);if(dir>=0)close(dir);
     return healthy?0:2;
 }
@@ -1347,8 +1391,11 @@ int manual(const S& work,const S& assets,const S& code,const S& epoch,const S& t
         atomicText(spool.dir,"manual-status",code.substr(0,8)+":"+
             phase+":"+std::to_string(bytes)+":"+std::to_string(http));
     };
+    pen::run_log::Journal journal(work);
+    const S clearEpoch=journal.ClearEpoch();
     auto permitted=[&]{pollfd p{STDIN_FILENO,0,0};return poll(&p,1,0)>=0 && !p.revents &&
-        readSmall(spool.path+"/manual-upload",37,true)==epoch;};
+        readSmall(spool.path+"/manual-upload",37,true)==epoch &&
+        !clearEpoch.empty() && journal.ClearEpoch()==clearEpoch;};
     auto finish=[&](int rc){
         if(guest){Lock guard(spool.dir);if(guard.fd>=0)pen_launch::removeGroup(spool.dir,"launch-"+code);}
         close(owner);return rc;
@@ -1359,7 +1406,7 @@ int manual(const S& work,const S& assets,const S& code,const S& epoch,const S& t
     if(token.size()<32 || token.size()>4096 || token.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._~+/-=")!=S::npos){
         status("unconfigured");return finish(2);
     }
-    pen::run_log::Journal journal(work);S logs=journal.Snapshot();
+    S logs=journal.Snapshot();
     if(guest){
         const S session=readSmall(work+"/browser-session",32,true);
         const S marker="Pen local: browser-session="+session+"\n";
@@ -1388,10 +1435,12 @@ int manual(const S& work,const S& assets,const S& code,const S& epoch,const S& t
         snapshot(json,assets,work)+",\"gpu_context\":"+(gpu.json.empty()?"[]":gpu.json)+
         ",\"log_bytes\":"+std::to_string(bytes)+",\"log\":"+
         json.field("select json_quote(?1)",{safe})+"}";
+    if(!permitted()){status("cancelled");return finish(2);}
     if(eid.empty() || body.size()>4*1024*1024 || !spool.add(code,0,epoch,body,true)){
         status("storage");return finish(2);
     }
-    std::atomic<bool> ended{false};Http::Cancel stop{STDIN_FILENO,spool.path+"/manual-upload",epoch,&ended};
+    std::atomic<bool> ended{false};
+    Http::Cancel stop{STDIN_FILENO,spool.path+"/manual-upload",epoch,&ended,nullptr,&journal,clearEpoch};
     const uint64_t deadline=nowNS()+120000000000ULL;
     Packet packet{"launch-"+code,body,0,0,0};
     long lastHttp=0;

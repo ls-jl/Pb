@@ -98,10 +98,8 @@ public:
         fd_=fds[0];
         return true;
     }
-    void click(){
-        timespec t{};
-        if(fd_<0||clock_gettime(CLOCK_MONOTONIC,&t))return;
-        uint64_t ts=uint64_t(t.tv_sec)*1000000000+t.tv_nsec;
+    void click(uint64_t ts){
+        if(fd_<0 || !ts)return;
         if(send(fd_,&ts,sizeof(ts),MSG_DONTWAIT|MSG_NOSIGNAL)!=(ssize_t)sizeof(ts))stop();
     }
 private:

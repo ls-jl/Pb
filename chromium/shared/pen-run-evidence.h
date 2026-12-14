@@ -144,23 +144,26 @@ inline bool Preserve(const std::string& workdir, bool consume_receipt,
   struct stat receipt_info{}, app_info{}, weston_info{}, prior_info{};
   bool has_receipt = false, has_app = false, has_weston = false, has_prior = false;
   std::string app, weston, prior;
-  bool ok = ReadOwned(directory, "browser-exit.json", kReceiptBytes, false, receipt, receipt_info, has_receipt)
-      && ReadOwned(directory, "chromium.log", kLogBytes, true, app, app_info, has_app)
-      && ReadOwned(directory, "weston.log", kLogBytes, true, weston, weston_info, has_weston)
-      && ReadOwned(directory, "browser.previous-run.json", kBundleBytes, false, prior, prior_info, has_prior);
-  const auto journal=run_log::Journal(workdir).Snapshot(kLogBytes);
-  if(!journal.empty()){app=journal;has_app=true;}
+  bool ok = ReadOwned(directory, "browser-exit.json", kReceiptBytes, false, receipt, receipt_info, has_receipt);
   // Never replace an existing receipt (including its byte format) with a
   // reconstructed one. Fallbacks are only for a known unreceipted generation.
   if (ok && !has_receipt) receipt = fallback;
-  if (ok && (!receipt.empty() || has_receipt || has_app || has_weston)) {
-    const auto observed = has_receipt ? receipt_info.st_mtime : receipt.empty() ? 0 : std::time(nullptr);
-    const std::string bundle = "{\"schema\":1,\"receipt_time\":" + std::to_string(observed) +
-        ",\"receipt\":\"" + HexBytes(receipt) + "\",\"app\":\"" + HexBytes(app) +
-        "\",\"weston\":\"" + HexBytes(weston) + "\"}";
-    ok = Publish(directory, has_receipt || !receipt.empty() || !has_prior ?
-        "browser.previous-run.json" : "browser.unreceipted-run.json", bundle);
-  }
+  run_log::Journal(workdir).WithEvidence(kLogBytes, [&](const std::string& journal, bool legacy) {
+    if (ok && legacy) {
+      ok = ReadOwned(directory, "chromium.log", kLogBytes, true, app, app_info, has_app)
+          && ReadOwned(directory, "weston.log", kLogBytes, true, weston, weston_info, has_weston)
+          && ReadOwned(directory, "browser.previous-run.json", kBundleBytes, false, prior, prior_info, has_prior);
+      if (!journal.empty()) { app = journal; has_app = true; }
+    }
+    if (ok && (!receipt.empty() || has_receipt || has_app || has_weston)) {
+      const auto observed = has_receipt ? receipt_info.st_mtime : receipt.empty() ? 0 : std::time(nullptr);
+      const std::string bundle = "{\"schema\":1,\"receipt_time\":" + std::to_string(observed) +
+          ",\"receipt\":\"" + HexBytes(receipt) + "\",\"app\":\"" + HexBytes(app) +
+          "\",\"weston\":\"" + HexBytes(weston) + "\"}";
+      ok = Publish(directory, has_receipt || !receipt.empty() || !has_prior ?
+          "browser.previous-run.json" : "browser.unreceipted-run.json", bundle);
+    }
+  });
   if (ok && consume_receipt && has_receipt) {
     struct stat current{};
     ok = !fstatat(directory, "browser-exit.json", &current, AT_SYMLINK_NOFOLLOW)

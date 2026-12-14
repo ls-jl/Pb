@@ -14,6 +14,7 @@
 // Third-party materials remain under their respective licenses.
 #include "pen-device-consent.h"
 #include "pen-run-log.h"
+#include "pen-run-evidence.h"
 #include <cassert>
 #include <dirent.h>
 #include <sys/wait.h>
@@ -42,6 +43,7 @@ int main(int argc,char** argv) {
   assert(pen::device_consent::Load(dir,consent) && !consent.enabled() && !consent.decided());
   close(dir);close(parent);
   pen::run_log::Journal log(work);assert(log.valid());
+  assert(log.Enabled());
   assert(log.Append("Pen local: application-open",true));
   assert(log.Append("console secret https://private.invalid/?token=secret",true));
   assert(log.Append("Pen GPU text=private password=secret",true));
@@ -104,5 +106,44 @@ int main(int argc,char** argv) {
   assert(pen::run_log::Journal(work).Append("Pen local: code=902",true));
   assert(pen::run_log::Journal(work).Snapshot().find("code=902")!=std::string::npos);
   assert(pen::run_log::Journal(work).Sync());
-  puts("Production log/consent: 2 MiB rotation, privacy, durable child crash, migration and stale epochs pass");
+  pen::run_log::Journal peer(work);
+  const auto before=log.Snapshot();
+  const auto initial=log.RecordingEpoch();
+  child=fork();assert(child>=0);
+  if(!child)_exit(peer.SetEnabled(false)?0:1);
+  assert(waitpid(child,&status,0)==child && WIFEXITED(status) && !WEXITSTATUS(status));
+  assert(!log.Enabled() && !pen::run_log::Journal(work).Enabled());
+  assert(log.Append("Pen local: code=903",true) && log.Snapshot()==before);
+  parent=pen::private_state::Directory(work);assert(parent>=0);
+  for(const char* name:{"chromium.log","weston.log","browser.unreceipted-run.json"})
+    assert(pen::private_state::Atomic(parent,name,"legacy"));
+  assert(pen::private_state::Atomic(parent,"browser-exit.json","{}"));
+  std::string receipt,error;
+  assert(pen::run_evidence::Preserve(work,false,receipt,error) && receipt=="{}");
+  auto bundle=pen::private_state::Read(parent,"browser.previous-run.json",4096);
+  assert(bundle.find("\"receipt\":\"7b7d\",\"app\":\"\",\"weston\":\"\"")!=std::string::npos);
+  assert(peer.Clear() && !log.Enabled() && !log.Bytes() && log.Snapshot().empty());
+  for(const char* name:{"chromium.log","weston.log","browser.previous-run.json","browser.unreceipted-run.json"})
+    assert(faccessat(parent,name,F_OK,0)<0 && errno==ENOENT);
+  assert(pen::private_state::Read(parent,"browser-exit.json",2)=="{}");
+  assert(log.Clear() && peer.SetEnabled(true) && log.Enabled());
+  assert(pen::private_state::Atomic(parent,"chromium.log","legacy"));
+  assert(pen::run_evidence::Preserve(work,true,receipt,error));
+  assert(pen::private_state::Read(parent,"browser.previous-run.json",4096)==bundle);
+  close(parent);
+  assert(log.Append("Pen local: code=904",true,&initial) && !peer.Bytes());
+  const auto pending=peer.RecordingEpoch();
+  assert(log.Append("Pen local: code=905") && peer.Bytes());
+  dir=pen::private_state::Directory(work+"/run-logs");assert(dir>=0);
+  assert(pen::private_state::Atomic(dir,"segment-0","torn"));
+  assert(pen::private_state::Atomic(dir,"other","keep"));
+  assert(log.Clear() && peer.Enabled() && !peer.Bytes());
+  assert(faccessat(dir,"segment-0",F_OK,0)<0 && errno==ENOENT);
+  assert(pen::private_state::Read(dir,"other",4)=="keep");
+  assert(peer.Append("Pen local: code=906",true,&pending) && log.Snapshot().empty());
+  assert(pen::private_state::Atomic(dir,"recording","corrupt"));
+  assert(!peer.Enabled() && log.Append("Pen local: code=907") && !peer.Bytes());
+  assert(log.SetEnabled(true) && peer.Append("Pen local: code=908") && log.Bytes());
+  close(dir);
+  puts("Production log/consent: rotation, privacy, crash, migration, pause, clear and stale epochs pass");
 }

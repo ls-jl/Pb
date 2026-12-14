@@ -87,7 +87,14 @@ Object.assign(context, {
 const navigations = []
 context.appConfig = { props: {} }
 context.$falcon.navTo = (...args) => navigations.push(args)
-const launcherScript = fs.readFileSync('src/pages/browser/browser.vue', 'utf8')
+const launcherSource = fs.readFileSync('src/pages/browser/browser.vue', 'utf8')
+const manualPanel = launcherSource.match(/<div v-if="uploadConfirm"[^>]*>([\s\S]*?)<\/div>/)[1]
+for (const warning of ['仅授权本次，不开启自动上传', '可能绕过浏览器代理直连', '服务器可见来源 IP', '已发送内容无法撤回']) {
+  assert.ok(manualPanel.includes(warning), warning)
+}
+assert.match(manualPanel, /@click="confirmLogUpload\(\)"/)
+assert.match(manualPanel, /@click="uploadConfirm = false"/)
+const launcherScript = launcherSource
   .match(/<script>([\s\S]*?)<\/script>/)[1]
   .replace(/^import .*$/gm, '')
   .replace('export default', 'this.Launcher =')
@@ -136,11 +143,30 @@ console.log('Launcher lifecycle passed: cached return, shutdown status and no au
   page.onShow()
   assert.deepEqual(operations, ['open', 'disable', 'open'])
   assert.equal(page.diagInfo, false, 'reopening after opt-out must not prompt')
-  reply = { consent: 'unset', startupPolicy: 'consent-v2', uploadConfigured: true, owner: 'host', status: '' }
+  reply = { consent: 'unset', startupPolicy: 'consent-v2', uploadConfigured: true, owner: 'host',
+    status: '', logBytes: 0, logEnabled: false }
   const ordinary = Object.assign(context.Launcher.data(), context.Launcher.methods)
   context.Launcher.mounted.call(ordinary)
   assert.equal(ordinary.diagConsent, 'unset')
   assert.equal(ordinary.diagInfo, true, 'regular build still asks')
+  assert.equal(ordinary.logEmpty, true)
+  assert.equal(ordinary.logSizeText, '0 KiB')
+  ordinary.requestLogUpload()
+  ordinary.confirmLogUpload()
+  assert.equal(ordinary.uploadConfirm, false)
+  assert.equal(ordinary.manualMessage, '暂无可上传日志')
+  assert.deepEqual(operations, ['open', 'disable', 'open', 'open'], 'no upload or consent change for empty logs')
+  reply = {...reply, logBytes: 1024, uploadConfigured: false}
+  ordinary.onShow()
+  assert.equal(ordinary.logEmpty, false)
+  assert.equal(ordinary.logEnabled, false, 'stopping logging does not clear previous entries')
+  assert.equal(ordinary.logSizeText, '1 KiB')
+  ordinary.requestLogUpload()
+  assert.equal(ordinary.uploadConfirm, false)
+  assert.match(ordinary.manualMessage, /未配置上传凭据/)
+  reply = {...reply, uploadConfigured: true, consent: 'off'}
+  ordinary.chooseDiagnostics(false)
+  assert.equal(ordinary.diagConsent, 'off')
   const payloads = []
   const timers = new Map()
   context.setInterval = callback => { timers.set(1, callback); return 1 }
@@ -151,9 +177,18 @@ console.log('Launcher lifecycle passed: cached return, shutdown status and no au
   }
   ordinary.requestLogUpload()
   assert.equal(ordinary.uploadConfirm, true)
+  ordinary.uploadConfirm = false
+  ordinary.confirmLogUpload()
+  assert.equal(payloads.length, 0, 'cancelled confirmation must not submit')
+  ordinary.requestLogUpload()
   assert.equal(payloads.length, 0, 'opening confirmation must not submit')
   reply = {...reply, consent: 'off', manualStatus: 'abcdef01:uploading:1024:0', logBytes: 1024}
   ordinary.confirmLogUpload()
+  ordinary.requestLogUpload()
+  ordinary.confirmLogUpload()
+  assert.equal(payloads.length, 1, 'busy upload cannot be submitted twice')
+  assert.equal(ordinary.uploadConfirm, false)
+  assert.equal(payloads[0].owner, 'host')
   assert.equal(payloads[0].operation, 'manualUpload')
   assert.equal(payloads[0].confirmed, true)
   assert.equal(ordinary.diagConsent, 'off', 'manual upload cannot enable automatic reporting')
@@ -162,6 +197,8 @@ console.log('Launcher lifecycle passed: cached return, shutdown status and no au
   ordinary.onHide()
   assert.equal(timers.size, 0)
   assert.equal(payloads.at(-1).operation, 'end')
+  assert.deepEqual(payloads.map(request => request.operation), ['manualUpload', 'end'])
+  console.log('Launcher manual feedback passed: proxy warning, empty logs, one-shot consent and polling lifecycle')
   context.browserPlayer.launchDiagnostics = () => ''
   ordinary.chooseDiagnostics(true)
   assert.equal(ordinary.diagInfo, true, 'missing native acknowledgement cannot dismiss consent as saved')
