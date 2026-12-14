@@ -64,7 +64,7 @@
       }
     ]
   },
-  "total": 3558,
+  "total": 3559,
   "counts": {
     "abi-review": 3,
     "artwork": 311,
@@ -73,7 +73,7 @@
     "chromium-mixed-review": 98,
     "configuration": 28,
     "dependency-patches-review": 12,
-    "documentation": 531,
+    "documentation": 532,
     "drm-headers": 3,
     "historical-evidence": 45,
     "kernel-gpl": 128,
@@ -476,7 +476,7 @@
     },
     "AGENTS.md": {
       "group": "documentation",
-      "sha256": "996e1a45f0afdfe218e73d7c6ba660add33d4b4bae9ffe6d9b1ce29141157806"
+      "sha256": "3cfa1abc21904f1a3a8ecd53aa700c8024911f8bcbdaecd974efa254e045fb1b"
     },
     "CLA.md": {
       "group": "documentation",
@@ -484,7 +484,7 @@
     },
     "CONTRIBUTING.md": {
       "group": "documentation",
-      "sha256": "550c1044eff47617aa3e31291b4fd0f38bccc1eb26a294a6424c739188a0e54a"
+      "sha256": "1e903315564e9665e55fdedf94050a65a4fda6b33c9a43581d0152c66bc7a427"
     },
     "COPYRIGHT": {
       "group": "project-notices",
@@ -520,11 +520,11 @@
     },
     "README.en.md": {
       "group": "documentation",
-      "sha256": "cc0a0df2966084144c3881c8fe4717cbaf5b2f7ad02f2354b01c1c67b28bd267"
+      "sha256": "b069636f1db02096037276df1fb1098628d86d42e841ab3ba9d26de56f77a3b1"
     },
     "README.md": {
       "group": "documentation",
-      "sha256": "41482e5774471481d01aa6d56f8358d6ffb29b033713c359b85d0a1213fa5198"
+      "sha256": "c86119a9ac28c128a6d2cfe28ffbf405087052d0bb5902060818c349348a773c"
     },
     "REUSE.toml": {
       "group": "project-notices",
@@ -532,7 +532,7 @@
     },
     "SERVICES.md": {
       "group": "documentation",
-      "sha256": "f8611c12dd6874e33b62fb5402b36954f49a8ed93ea4c9f7a303fc1b3c220c0e"
+      "sha256": "a11a2322490d6cddd047b36b1c8a53227676efe5dddf05fd787cc33770214842"
     },
     "THIRD_PARTY_LICENSES.md": {
       "group": "project-notices",
@@ -588,7 +588,7 @@
     },
     "chromium/README.md": {
       "group": "documentation",
-      "sha256": "8332c6549223d787600352437f61951440af93867fb7a659fbdf807845692fae"
+      "sha256": "15376a933f4dde5bea2aac8708dd817d91ed4c3b353671bfa3376cf138caac98"
     },
     "chromium/args.gn": {
       "group": "pb-original",
@@ -3356,7 +3356,7 @@
     },
     "chromium/platform/pen-alpha-context.c": {
       "group": "pb-original",
-      "sha256": "9434ae330096a9698650c9e6039c3e697429f5c799814422f31e64ca6f92180d"
+      "sha256": "1c34a8002b0c7799dcaf570771947e116356494a5af3a1ff07dc7dff06324b70"
     },
     "chromium/platform/pen-alpha-gpu.c": {
       "group": "pb-original",
@@ -3384,7 +3384,7 @@
     },
     "chromium/platform/pen-backend.c": {
       "group": "pb-original",
-      "sha256": "4ecde9391611c56ebf07661f7d27157b843b7bda356f03372cbf15be841fabcf"
+      "sha256": "7a051071f9b248853dbcca765f02a9af38c71be20c4b87fc34828bfac6cd1ef1"
     },
     "chromium/platform/pen-cached-gem.c": {
       "group": "pb-original",
@@ -3524,7 +3524,7 @@
     },
     "chromium/platform/pen-rotation.c": {
       "group": "pb-original",
-      "sha256": "58525a2f3f4d42bd993b4d6d96847ce37bf1d2022a9b21a10c22c269da6075d9"
+      "sha256": "471d0ae241b087a460e2557611a451c25b600549acdbe89c92fcc434b6364a04"
     },
     "chromium/platform/pen-rotation.h": {
       "group": "pb-original",
@@ -3668,7 +3668,7 @@
     },
     "chromium/runtime/pen-gpu-probe.c": {
       "group": "pb-original",
-      "sha256": "c645d9b7373c78bc2966757c0eccf4c95f5da5d4cf627842fd71bb25eb0e6ba6"
+      "sha256": "2f94957f208617958fe811ac9ecacec445690a4d08b75df157fa062581a8c0ca"
     },
     "chromium/runtime/pen-gpu-stock-profile.h": {
       "group": "pb-original",
@@ -3748,7 +3748,7 @@
     },
     "chromium/runtime/pen-update-install.md": {
       "group": "documentation",
-      "sha256": "03f7a409351b22bd586604df40bffaf09b5a92a775c3102f41e0d2d0ac8cd38b"
+      "sha256": "e409f822fe5e1ee63095a76570bb9ee04ee24e383c25c4828a86eb2e4305edf6"
     },
     "chromium/runtime/pen-update-native-adapter.h": {
       "group": "pb-original",
@@ -4768,7 +4768,7 @@
     },
     "chromium/tests/fixtures/extensions/mv3-browser-api/README.md": {
       "group": "documentation",
-      "sha256": "fae4944390fbe98677507272fc532e54370c7ba15e4d8c79e908d6f55969335f"
+      "sha256": "229345e56bb67b4492473690847a9fc78ef4618dc8fe8c360c2c846f3419f391"
     },
     "chromium/tests/fixtures/extensions/mv3-browser-api/background.js": {
       "group": "pb-tests-unreviewed",
@@ -9974,7 +9974,7 @@
     },
     "chromium/tests/update_module_integration.md": {
       "group": "documentation",
-      "sha256": "ed50b79406d25ee0d5133c290996f5be0469a03a046e5a164afa13c23e5c5f9e"
+      "sha256": "5b2a951d7b39f59b5827eb683e8a9285bc9c3c8e6472412bcb5143e105d61c95"
     },
     "chromium/tests/update_parallel_headers_test.cc": {
       "group": "pb-original",
@@ -10398,7 +10398,11 @@
     },
     "docs/licensing/header-review.json": {
       "group": "provenance",
-      "sha256": "07a9f818b08e4b712c8c84c2aafb4d43a1e25f8ce65074e1cf7a583afbabebcc"
+      "sha256": "76ef0535f1ac56f7eeb211cf03ffbc7135ef9b8da3ae029c9493bea48910c506"
+    },
+    "docs/licensing/header-workflow.md": {
+      "group": "documentation",
+      "sha256": "4d5ecf2625aa6d77243bd727d7a69fc7e4dea638d660c876d80991e97d1e6ceb"
     },
     "docs/licensing/historical-releases.json": {
       "group": "historical-evidence",
@@ -10478,7 +10482,7 @@
     },
     "docs/licensing/source-delivery-offline.md": {
       "group": "documentation",
-      "sha256": "f83a74a9e0ce31eaebee2a1805567dd9cc50b36b5dd6d0d99b63145a884f89aa"
+      "sha256": "ec6bc1ae84e2b2aaeb4ec8a55cf5e9bbccb3acdee8cbd054006730b80f6cec6c"
     },
     "docs/licensing/source-materials-6154353a.md": {
       "group": "documentation",
@@ -11166,7 +11170,7 @@
     },
     "scripts/audit_contributor_rights.py": {
       "group": "pb-original",
-      "sha256": "a2beda1655dbf2d5208b073677f7eb92cba4af0b62fcb498b087b99c4ef5d155"
+      "sha256": "34033cfac5c9692555cf8c8c2882f1f10306ff1e4971333cd468cbf5885267f7"
     },
     "scripts/audit_falcon_sdk.py": {
       "group": "pb-original",
@@ -11326,7 +11330,7 @@
     },
     "scripts/license_headers.py": {
       "group": "pb-original",
-      "sha256": "1484451ace1cf0ca39102660e232122a70fb54b91f34372c2dde024774444940"
+      "sha256": "4ce066ca45785d21fa9b065bfbdfee679b8458818b6c3d9d98dfc8eed86883d7"
     },
     "scripts/materialize_sonames.mjs": {
       "group": "pb-original",
@@ -13050,7 +13054,7 @@
     },
     "tools/CAPTIVE_PORTAL.md": {
       "group": "documentation",
-      "sha256": "387c698d63b7dadf069c0319e955054bffd1fe67874db8d5db17980c10eb89e3"
+      "sha256": "170940ee4076abaef44240390b438bafccb1beb9baaa5c329074be0fb0d6f055"
     },
     "tools/CHERRY_DISPLAY_STABILITY.md": {
       "group": "documentation",
@@ -13134,7 +13138,7 @@
     },
     "tools/CHROMIUM_BLUETOOTH_AUDIO.md": {
       "group": "documentation",
-      "sha256": "7b7fe6eee9e2f4ba68d3d369e0493cca125067c02fbf324ef462ac804875ee4c"
+      "sha256": "7eeeba01d29aa7c69795bca8529061f211eef2e1494f61c7e9dac9f943bbd2c2"
     },
     "tools/CHROMIUM_BRANCH_RESEARCH_20261007.md": {
       "group": "documentation",
@@ -13914,7 +13918,7 @@
     },
     "tools/CHROMIUM_LAUNCH_INPUT_DIAGNOSTICS.md": {
       "group": "documentation",
-      "sha256": "b941fb951f0cf08249c046a398cd53378e9a3c52c0db0f9335d615d145c09058"
+      "sha256": "a98f3e8259509ca595de72fa00e98e045462b86eda58ab8428e5cf103ab6d506"
     },
     "tools/CHROMIUM_LIBC_STACK_STATUS.md": {
       "group": "documentation",
@@ -14242,7 +14246,7 @@
     },
     "tools/CHROMIUM_PAGE_TOOLS_STATUS.md": {
       "group": "documentation",
-      "sha256": "692f5bbfc261298ba6697cc17d1fa18ace11c09c44092a17b9c986084c8ec2fb"
+      "sha256": "4dcbad675bb08a22fcaacbbff183cccfe188985f9cacae8ee447320574c5cb0a"
     },
     "tools/CHROMIUM_PAINT_CACHE_DEVICE_STATUS.md": {
       "group": "documentation",
@@ -14318,7 +14322,7 @@
     },
     "tools/CHROMIUM_PLATFORM_SPLIT.md": {
       "group": "documentation",
-      "sha256": "fec5c327b2a724cf367870c344030c9adc01e8c8975dc40685deaad3dfc7ce14"
+      "sha256": "d85ba981adcb01f77db3d3f8e15a8390549e08a87dd5a701758d4d1d34332425"
     },
     "tools/CHROMIUM_POKI_PERFORMANCE_FIX_STATUS.md": {
       "group": "documentation",
@@ -14494,7 +14498,7 @@
     },
     "tools/CHROMIUM_SDK_INPUTS.md": {
       "group": "documentation",
-      "sha256": "917d90c9f1ab27926cd3f3966184cb1f78a49310b2d4b79d11d16dbfe9b36c29"
+      "sha256": "8e1d49127b9f849843a69c3dc8caf5bf09aa2d419c9f59cdda1f1322556dc6d9"
     },
     "tools/CHROMIUM_SESSION_LIFETIME_STATUS.md": {
       "group": "documentation",
@@ -14634,7 +14638,7 @@
     },
     "tools/CHROMIUM_UPDATE_BRIDGE_STATUS.md": {
       "group": "documentation",
-      "sha256": "5ed34129ca5ebfb6f3ffcbefacd662eba0f3590a847de81fdd66a3ceeecc939c"
+      "sha256": "e1a1b9134e19d5015cd86c4c401b4c943015cc1dea8c03a3989a54abfd69836b"
     },
     "tools/CHROMIUM_UPDATE_DIAGNOSTICS_STATUS.md": {
       "group": "documentation",
@@ -14642,7 +14646,7 @@
     },
     "tools/CHROMIUM_UPDATE_RESUME_STATUS.md": {
       "group": "documentation",
-      "sha256": "7fea350e70de41b00da799fe341af51ce40700735349f67cef8273109447c691"
+      "sha256": "3d4a8c38ab5a2f879d1e8c56b815ba697f73f482a12f900f27f8367873491a3e"
     },
     "tools/CHROMIUM_VIDEO_COLOR_STATUS.md": {
       "group": "documentation",
@@ -14814,7 +14818,7 @@
     },
     "tools/KEYBOARD_OPTIMIZATION_STATUS.md": {
       "group": "documentation",
-      "sha256": "42c22facef23b34e45adbcdb02ac6b70033fb03e33331ea5702e1d690950d7cd"
+      "sha256": "bc30d4cac84d16d5c13b82588ec97a3560b9e4baff8c25603ef40a150d17edb4"
     },
     "tools/NETEASE_TOUCH_20261206_STATUS.md": {
       "group": "documentation",
@@ -14846,7 +14850,7 @@
     },
     "tools/PB_KEYBOARD_ROTATION_AND_LOADING_EDIT.md": {
       "group": "documentation",
-      "sha256": "142d071947105b9953bb37e1dffcdb3ba10047948c839af9ad6955f4fdbb300c"
+      "sha256": "0ee1e2c4fa298e34ba10f9ecb4cc0cfeaa0b3c730f0e13564ff0f7944e4f225a"
     },
     "tools/PB_KIMI_BADGING_FIX.md": {
       "group": "documentation",
@@ -14970,7 +14974,7 @@
     },
     "tools/diagnostics/native-focus-root/README.md": {
       "group": "documentation",
-      "sha256": "4f332e28a6b2d4012caa0373f4a7728f48de094a1fdfbb95c8d84f808ebc404b"
+      "sha256": "fac520e2d5d125cf72142373105ca70deb924ba133ceab7ce5e7c7e59b27dc49"
     },
     "tools/diagnostics/native-focus-root/focus.cpp": {
       "group": "pb-original",

@@ -1,3 +1,19 @@
+<!--
+Copyright (c) 2026 ls-jl.
+SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
+See LICENSE and LICENSES/Pb-Mali-Linking-Exception-1.0.txt.
+
+本文件是 Pb 项目的一部分。
+可选择 GNU Affero 通用公共许可证第 3 版（仅此版本），
+或取得相关权利人的单独书面授权。单独授权仅限明确授予的范围。
+
+This file is part of Pb.
+Choose GNU AGPL version 3 only, or separate written authorization
+from the applicable rightsholder(s), limited to the rights expressly granted.
+
+第三方材料仍适用其原有许可。
+Third-party materials remain under their respective licenses.
+-->
 # Standalone Chromium Pen Browser
 
 This is the independent ARM64 Content/Views browser and cooperative Ozone/Weston
@@ -389,7 +405,7 @@ Y07 screen loses throughput; ordinary GPU tiles remain default. See the
 [source-bound result and limits](../tools/CHROMIUM_TILE_RASTER_STATUS.md).
 
 For a source/build-bound engine notice bundle, first run
-`python3 engine_license_audit.py --metadata-profile licenses/engine-metadata-d309-capsule-origin.json`
+`python3 engine_license_audit.py --metadata-profile licenses/engine-metadata-d309-bilingual.json`
 from this directory with fresh `--output` and `--report` destinations. Pass that
 output to assembly as `--engine-notices <bundle-directory>`. Assembly validates
 before staging and again before publishing; runtime and AMR checks bind the

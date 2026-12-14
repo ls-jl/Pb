@@ -112,6 +112,9 @@ def check(record):
     bodies = {}
     for path, sha in evidence.items():
         bodies[path] = read_bytes(path)
+        if path == 'CONTRIBUTING.md':
+            from license_headers import header
+            bodies[path] = bodies[path].removeprefix(header(path).encode())
         require(digest(bodies[path]) == sha, 'Stale working-tree evidence: ' + path)
         require(digest(blob(revision, path)) == sha, 'Evidence not bound to review revision: ' + path)
 

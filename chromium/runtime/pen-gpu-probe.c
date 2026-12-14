@@ -13,7 +13,6 @@
 // 第三方材料仍适用其原有许可。
 // Third-party materials remain under their respective licenses.
 /*
- * AGPL section 7, Covered Pb Code only: LICENSES/Pb-Mali-Linking-Exception-1.0.txt
  * Chromium-owned startup probe, derived from the frozen WPE probe at fe81d43.
  * WPE source/manifests stay unchanged for rollback; Chromium compiles this file.
  */

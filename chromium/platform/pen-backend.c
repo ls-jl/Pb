@@ -13,7 +13,6 @@
 // 第三方材料仍适用其原有许可。
 // Third-party materials remain under their respective licenses.
 /*
- * AGPL section 7, Covered Pb Code only: LICENSES/Pb-Mali-Linking-Exception-1.0.txt
  * Uses Weston's windowed-output ABI for configuration, but presents to KMS.
  * No DRM launcher, VT, udev seat enumeration or primary-plane state is used.
  */

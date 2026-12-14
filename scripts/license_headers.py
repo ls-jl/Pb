@@ -132,6 +132,9 @@ def convert(name, raw, group):
                 body=body.removeprefix(marker)
         elif re.search(r'(?im)^\s*(?://|#|/\*|<!--|\*)\s*(?:SPDX-License-Identifier:|Copyright\b|Licensed under\b)',body[:1024]):
             raise ValueError('Separate review for existing credits: '+name)
+    legacy='/*\n * AGPL section 7, Covered Pb Code only: '+EXCEPTION+'\n'
+    if body.startswith(legacy):
+        body='/*\n'+body[len(legacy):]
     if re.search(r'(?m)^(?://|#|/\*|\*)\s*SPDX-License-Identifier:',body[:1024]):
         raise ValueError('Duplicate/other license: '+name)
     encode=lambda s:s.replace('\n',newline).encode('utf-8')
@@ -152,7 +155,7 @@ def review_errors(record):
     for table in sorted((ROOT/'scripts/header-review').glob('*.json')):
         for name,reason in json.loads(table.read_bytes()).items():
             if reason.startswith('approve: '):
-                if name not in record['files'] and record['excluded'].get(name)!='deferred: batch':
+                if name not in record['files']:
                     errors.append('Approval missing from inventory: '+name)
             elif not reason.startswith('hold: ') or record['excluded'].get(name)!=reason:
                 errors.append('Review decision differs: '+name)
@@ -183,8 +186,9 @@ def main():
         if new!=raw:pending.append((p,raw,new))
     unknown=sorted(paths-set(record['files'])-set(record['excluded']))
     for name,reason in record['excluded'].items():
-        if reason.startswith('hold:') and name in paths:
-            if sha((ROOT/name).read_bytes())!=record['held_sha256'][name]:
+        if reason.startswith('hold:'):
+            path=ROOT/name
+            if name not in paths or path.resolve()!=path or not path.is_file() or sha(path.read_bytes())!=record['held_sha256'][name]:
                 errors.append('Changed pending input needs review: '+name)
     if args.write and not errors and not unknown:
         for p,raw,new in pending:

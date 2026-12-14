@@ -13,7 +13,6 @@
 // 第三方材料仍适用其原有许可。
 // Third-party materials remain under their respective licenses.
 /*
- * AGPL section 7, Covered Pb Code only: LICENSES/Pb-Mali-Linking-Exception-1.0.txt
  * Live geometry transactions never disable the output or its KMS plane.
  */
 #define _GNU_SOURCE

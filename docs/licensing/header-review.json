@@ -3,9 +3,7 @@
  "excluded": {
   ".gitattributes": "configuration",
   ".gitignore": "configuration",
-  "AGENTS.md": "deferred: batch",
   "CLA.md": "hold: Unsigned bilingual CLA form is a contractual template [0b0d167c].",
-  "CONTRIBUTING.md": "deferred: batch",
   "COPYRIGHT": "project-notices",
   "LICENSE": "project-notices",
   "LICENSES/AGPL-3.0-only.txt": "project-notices",
@@ -14,10 +12,7 @@
   "LICENSING.md": "project-notices",
   "LICENSING.zh-CN.md": "project-notices",
   "PRODUCT.md": "hold: Impeccable product-schema marker and prescribed sections are tool inputs [4ba5f37a].",
-  "README.en.md": "deferred: batch",
-  "README.md": "deferred: batch",
   "REUSE.toml": "project-notices",
-  "SERVICES.md": "deferred: batch",
   "THIRD_PARTY_LICENSES.md": "project-notices",
   "TRADEMARKS.md": "hold: Pb marks policy includes a reusable distributor attribution template [0b0d167c].",
   "api-mock/$am.js": "hold: Constant hasWindowFocus stub lacks distinctive authorship (4ba5f37a)",
@@ -30,7 +25,6 @@
   "assets/licenses/pb-icon/README.md": "vendor-notices",
   "chromium/.gitignore": "configuration",
   "chromium/PRODUCTION_ROLLOUT.md": "hold: Rollout retains historical a64e60f0f cache and baseline receipts [964eaccc].",
-  "chromium/README.md": "deferred: batch",
   "chromium/baseline.json": "provenance",
   "chromium/build-support/env.sh": "hold: Sourced build environment resembles generic SDK setup (964eaccc)",
   "chromium/build-support/run_checked.py": "hold: Free-space guarded command runner has only snapshot provenance (964eaccc)",
@@ -540,7 +534,6 @@
   "chromium/runtime/gpu-launcher.sh": "hold: GPU wrapper already carries section 7 text; reconcile before insertion (964eaccc)",
   "chromium/runtime/pen-kernel-sync-features.inc": "hold: Generated numeric fragment from GPL kernel field accesses (a8889a9b)",
   "chromium/runtime/pen-shell.c": "hold: Weston shell surface callbacks lack independent origin beyond snapshot (964eaccc)",
-  "chromium/runtime/pen-update-install.md": "deferred: batch",
   "chromium/scripts/compare_g17_objects.py": "hold: Generic ARM64 relocation comparison lacks pre-snapshot origin (964eaccc)",
   "chromium/scripts/compile_g17_sync_layout.py": "hold: Compiles ABI constants with vendor Mali layout flags (964eaccc)",
   "chromium/scripts/export_g17_source_companion.py": "hold: GPL companion exporter contains third-party grant markers (964eaccc)",
@@ -638,7 +631,6 @@
   "chromium/tests/fixtures/edge-touch-button.html": "hold: 82ff1134: edge-touch-button.html: HTML fixture (Native edge touch regression); input and asset provenance unresolved",
   "chromium/tests/fixtures/extensions/browser-api-site/page.html": "hold: 82ff1134: page.html: HTML fixture (page.html); input and asset provenance unresolved",
   "chromium/tests/fixtures/extensions/browser-api-site/page.js": "hold: 82ff1134: page.js: JS fixture (page.js); input and asset provenance unresolved",
-  "chromium/tests/fixtures/extensions/mv3-browser-api/README.md": "deferred: batch",
   "chromium/tests/fixtures/extensions/mv3-browser-api/background.js": "hold: 82ff1134: background.js: JS fixture (Diagnostic fixture. Only the explicitly attached worker CDP can d...); input and asset provenance unresolved",
   "chromium/tests/fixtures/extensions/mv3-browser-api/manifest.json": "configuration",
   "chromium/tests/fixtures/extensions/mv3-browser-api/popup.html": "hold: 82ff1134: popup.html: HTML fixture (popup.html); input and asset provenance unresolved",
@@ -1312,7 +1304,6 @@
   "chromium/tests/update_download_sources_test.cc": "hold: 82ff1134: Actual production Stream::Response/OnComplete and owner Complete/...; method insertion or extraction boundary",
   "chromium/tests/update_host/base/files/file_path.h": "hold: 82ff1134: Host-only FilePath adapter. Production syntax checks use Chromium...; adapter origin unresolved",
   "chromium/tests/update_install_test.cc": "hold: 82ff1134: runtime/pen-update-install.h, runtime/pen-update-native-adapter.h; verify source context for injected",
-  "chromium/tests/update_module_integration.md": "deferred: batch",
   "chromium/tests/update_resume_test.cc": "hold: 82ff1134: Verify source or input provenance: Host assertions for pen_update_resume.h, pen_update_model.h",
   "chromium/tests/upload_files_test.cc": "chromium-bsd-review",
   "chromium/tests/wayland_configure_redraw_test.cc": "chromium-bsd-review",
@@ -1417,7 +1408,6 @@
   "docs/licensing/sdk-host-abi-20261214.md": "hold: Four-device libfalcon.so ABI readback evidence [610862b9].",
   "docs/licensing/sdk-host-test-20261214.md": "hold: SDK host installation evidence tied to e4ee671b [a97cf3f8].",
   "docs/licensing/sdk-host-trial-20261214.md": "hold: Dated SDK trial includes owner statements about twelve disputed files [e4ee671b].",
-  "docs/licensing/source-delivery-offline.md": "deferred: batch",
   "docs/licensing/source-materials-6154353a.md": "hold: 6154353a source and relink verification record [fbeaa825].",
   "docs/licensing/third-party-components.json": "provenance",
   "docs/privacy/network-audit.md": "hold: Dated privacy audit preserves local request-boundary findings [9b6c14b8].",
@@ -1916,7 +1906,6 @@
   "tests/fixtures/web/webrtc-data-loopback.html": "hold: 964eaccc: webrtc-data-loopback.html: HTML fixture (WebRTC data starting); input and asset provenance unresolved",
   "tools/ADB_DEVICE_MATRIX.md": "hold: Preserve measured persistent device identity matrix [964eaccc].",
   "tools/BUILD_CACHE_HYGIENE.md": "hold: Build Cache Hygiene (cleanup-receipts): snapshot text lacks pre-export history [964eaccc].",
-  "tools/CAPTIVE_PORTAL.md": "deferred: batch",
   "tools/CHERRY_DISPLAY_STABILITY.md": "hold: CHERRY Display Stability Work: preserve revision-specific development evidence [fc5a0946].",
   "tools/CHROMIUM_1013_BETA_STATUS.md": "hold: Chromium 1.0.13 invited beta (293ec8b): preserve revision-specific development evidence [ef681803].",
   "tools/CHROMIUM_1_0_9_BETA.md": "hold: Preserve historical 1.0.9 GPU beta package record [ac33eadb].",
@@ -1937,7 +1926,6 @@
   "tools/CHROMIUM_AUDIT_REPAIR_STATUS_20261108.md": "hold: Audit repair implementation: 2026-11-08 (69bf6a7): preserve revision-specific development evidence [4461da3f].",
   "tools/CHROMIUM_AUDIT_REPAIR_TESTS_20261108.md": "hold: Audit repair tests: 2026-11-08 (8415e47): preserve revision-specific development evidence [5ec8d45b].",
   "tools/CHROMIUM_AUTHORITY_COMPLETION_STATUS.md": "hold: Input Authority At Visibility Completion (b093cf6): unchanged export; earlier authorship unavailable [964eaccc].",
-  "tools/CHROMIUM_BLUETOOTH_AUDIO.md": "deferred: batch",
   "tools/CHROMIUM_BRANCH_RESEARCH_20261007.md": "hold: Chromium pen research baseline (content_shell): unchanged export; earlier authorship unavailable [964eaccc].",
   "tools/CHROMIUM_BRIDGE_CONTEXT_STATUS.md": "hold: Browser Bridge Context Lifetime (JQObjectTemplate::Caller): preserve revision-specific development evidence [e764d4bd].",
   "tools/CHROMIUM_BROWSER_DATA_UI_STATUS.md": "hold: Chromium Browser Data And Views UI (pen_browser_store): snapshot text lacks pre-export history [964eaccc].",
@@ -2132,7 +2120,6 @@
   "tools/CHROMIUM_KEYBOARD_LATENCY_STATUS.md": "hold: Y02 Keyboard Latency Investigation, 2026-11-05 (views::View::OnTouchEvent): retrospective import lacks individual origin [7c72712c].",
   "tools/CHROMIUM_KEYBOARD_SUBMIT_STATUS.md": "hold: Keyboard Submit And Untimed Sessions (chromium): retrospective import lacks individual origin [7c72712c].",
   "tools/CHROMIUM_LATEST_COMPARISON_20261009.md": "hold: Same-device Chromium/WPE comparison (960x266): unchanged export; earlier authorship unavailable [964eaccc].",
-  "tools/CHROMIUM_LAUNCH_INPUT_DIAGNOSTICS.md": "deferred: batch",
   "tools/CHROMIUM_LIBC_STACK_STATUS.md": "hold: Exact Stock Libc Stack Attribution (2cfc906): unchanged export; earlier authorship unavailable [964eaccc].",
   "tools/CHROMIUM_LIBRARY_AND_TABS_STATUS.md": "hold: Native Library Lists And Logical Tabs (pen-m150-37e112d52738-c9916d58): unchanged export; earlier authorship unavailable [964eaccc].",
   "tools/CHROMIUM_LINEAR_LAYOUT_STATUS.md": "hold: GPU-Written Linear Allocation Matrix (debe5cc): unchanged export; earlier authorship unavailable [964eaccc].",
@@ -2214,7 +2201,6 @@
   "tools/CHROMIUM_ORDINARY_X7_CAPTURE_STATUS.md": "hold: Ordinary X7 Input And Four-Direction Capture (6bbe206): unchanged export; earlier authorship unavailable [964eaccc].",
   "tools/CHROMIUM_ORDINARY_Y07_FRAME_CAPTURE_STATUS.md": "hold: Ordinary Y07 GPU Cross-Origin Capture (fcfb756): unchanged export; earlier authorship unavailable [964eaccc].",
   "tools/CHROMIUM_OVERFLOW_MOTION_STATUS.md": "hold: Interrupted Overflow Paging (OverflowGrid): unchanged export; earlier authorship unavailable [964eaccc].",
-  "tools/CHROMIUM_PAGE_TOOLS_STATUS.md": "deferred: batch",
   "tools/CHROMIUM_PAINT_CACHE_DEVICE_STATUS.md": "hold: Paint Cache Repair: Build And GPU Device Trials (96ab6a87): unchanged export; earlier authorship unavailable [964eaccc].",
   "tools/CHROMIUM_PAINT_CACHE_SEARCH_STATUS.md": "hold: Paint Cache Tombstone Search Repair (pen-m150-6a26b0902a96-f00d8652): unchanged export; earlier authorship unavailable [964eaccc].",
   "tools/CHROMIUM_PAINT_COST_STATUS.md": "hold: Y07 Paint Cost Diagnosis (d661e1c): unchanged export; earlier authorship unavailable [964eaccc].",
@@ -2233,7 +2219,6 @@
   "tools/CHROMIUM_PIPELINE_LIFECYCLE_STATUS.md": "hold: Pipeline Lifecycle Classification Repair (5222bba): unchanged export; earlier authorship unavailable [964eaccc].",
   "tools/CHROMIUM_PLATFORM_ADAPTERS.md": "hold: Audio, media and host platform migration (fb13ac8): preserve revision-specific development evidence [50c20d76].",
   "tools/CHROMIUM_PLATFORM_MIGRATION_STATUS.md": "hold: Chromium platform migration (1c430e0): unchanged export; earlier authorship unavailable [964eaccc].",
-  "tools/CHROMIUM_PLATFORM_SPLIT.md": "deferred: batch",
   "tools/CHROMIUM_POKI_PERFORMANCE_FIX_STATUS.md": "hold: Poki performance repair: 2026-11-07 (local-regression-result.json): preserve revision-specific development evidence [c1fff91f].",
   "tools/CHROMIUM_POKI_RENDER_STATUS.md": "hold: Poki WebGL Rendering Investigation (TRANSLATION_FAULT): unchanged export; earlier authorship unavailable [964eaccc].",
   "tools/CHROMIUM_POPUP_DEPARTURE_STATUS.md": "hold: Renderer Popup Departure, 2026-10-25 (02f1a6115850...): unchanged export; earlier authorship unavailable [964eaccc].",
@@ -2277,7 +2262,6 @@
   "tools/CHROMIUM_RUNTIME_CONTENT_CACHE_STATUS.md": "hold: Verified Chromium Runtime Content Reuse (1df4132): unchanged export; earlier authorship unavailable [964eaccc].",
   "tools/CHROMIUM_RUNTIME_DISTRIBUTION_STATUS.md": "hold: Native Chromium Runtime Distribution (gpu-private): unchanged export; earlier authorship unavailable [964eaccc].",
   "tools/CHROMIUM_SCROLL_STALL_STATUS.md": "hold: Exact Scroll-Event Stall Attribution (native_scroll_stalls.py): unchanged export; earlier authorship unavailable [964eaccc].",
-  "tools/CHROMIUM_SDK_INPUTS.md": "deferred: batch",
   "tools/CHROMIUM_SESSION_LIFETIME_STATUS.md": "hold: Chromium Native Session Lifetime (run.sh): unchanged export; earlier authorship unavailable [964eaccc].",
   "tools/CHROMIUM_SESSION_RESTORE_STATUS.md": "hold: Chromium Session Restoration Guard (baseline-confirmed.json): unchanged export; earlier authorship unavailable [964eaccc].",
   "tools/CHROMIUM_SETTINGS_PARITY_STATUS.md": "hold: Chromium Settings Parity (g_ascii_dtostr): unchanged export; earlier authorship unavailable [964eaccc].",
@@ -2312,9 +2296,7 @@
   "tools/CHROMIUM_TOUCH_RESPONSE_STATUS.md": "hold: Chromium Touch Response: unchanged export; earlier authorship unavailable [964eaccc].",
   "tools/CHROMIUM_UI_MERGE_20261207.md": "hold: UI branch integration, 2026-12-07 (5d53b9c): preserve revision-specific development evidence [8d2f7b19].",
   "tools/CHROMIUM_UPDATE_BINARY_INSTALL_AUDIT.md": "hold: Firmware binary audit includes extracted package-manager address ranges [7c72712c].",
-  "tools/CHROMIUM_UPDATE_BRIDGE_STATUS.md": "deferred: batch",
   "tools/CHROMIUM_UPDATE_DIAGNOSTICS_STATUS.md": "hold: Native Update And Diagnostics Work (package.json): retrospective import lacks individual origin [7c72712c].",
-  "tools/CHROMIUM_UPDATE_RESUME_STATUS.md": "deferred: batch",
   "tools/CHROMIUM_VIDEO_COLOR_STATUS.md": "hold: GPU Video Color Matrix Repair (WrongDecodedChroma): unchanged export; earlier authorship unavailable [964eaccc].",
   "tools/CHROMIUM_VISIBILITY_COPY_INTEGRATION_STATUS.md": "hold: Visibility Copy Reader Integration (f0b7494): unchanged export; earlier authorship unavailable [964eaccc].",
   "tools/CHROMIUM_VISIBILITY_COST_STATUS.md": "hold: Visibility Scan Cost And Rejected Wide-Load Trial (dc6227d): unchanged export; earlier authorship unavailable [964eaccc].",
@@ -2357,7 +2339,6 @@
   "tools/GPU_UPLOAD_RECLAMATION_STATUS.md": "hold: GPU Upload Reclamation Candidate (PenUnusedUploadMemory): preserve revision-specific development evidence [dc2d8e7c].",
   "tools/KEYBOARD_113_STATUS.md": "hold: Pb 1.1.3 Keyboard And Selection Menu (split-regression-coverage.json): preserve revision-specific development evidence [d4e8f614].",
   "tools/KEYBOARD_INPUT.md": "hold: HaasUI keyboard API examples lack traceable pre-export origin [964eaccc].",
-  "tools/KEYBOARD_OPTIMIZATION_STATUS.md": "deferred: batch",
   "tools/NETEASE_TOUCH_20261206_STATUS.md": "hold: NetEase Game Input Follow-Up (pen-invisible-ime-no-scroll): preserve revision-specific development evidence [fef2f884].",
   "tools/ORANGE_HEAP_RECOVERY_STATUS.md": "hold: Orange Bounded DMA Heap Recovery (9132f2f): preserve revision-specific development evidence [866b0c69].",
   "tools/PB_1_2_0_TEST_PLAN.md": "hold: Pb 1.2.0 Release-Candidate Test Plan: preserve revision-specific development evidence [4321b230].",
@@ -2365,7 +2346,6 @@
   "tools/PB_DOWNLOAD_STORE_STATUS.md": "hold: Pb Downloads And Extension Store (downloads.sqlite3): preserve revision-specific development evidence [0b52cf89].",
   "tools/PB_FOLDER_UPLOAD_STATUS.md": "hold: Folder Upload And Download Validation (65db9fc): preserve revision-specific development evidence [3901231d].",
   "tools/PB_INTERNAL_PAGES.md": "hold: Offline Dino resource description accompanies upstream assets; verify prose origin [34c47189].",
-  "tools/PB_KEYBOARD_ROTATION_AND_LOADING_EDIT.md": "deferred: batch",
   "tools/PB_KIMI_BADGING_FIX.md": "hold: Kimi Renderer Exit: Optional Badging Binder (e3e8af9b...): preserve revision-specific development evidence [adc9a7e3].",
   "tools/PB_MIGRATION.md": "hold: Pb Rename and Falcon Entry (efe5cf5): preserve revision-specific development evidence [4ba5f37a].",
   "tools/PB_PENCHAT_DISPLAY_COMPATIBILITY.md": "hold: PenChat startup and cooperative display compatibility (5adb510): preserve revision-specific development evidence [495e7e10].",
@@ -2394,7 +2374,6 @@
   "tools/diagnostics/drm_fb_dump.c": "hold: DRM framebuffer dump may reuse libdrm example routines (964eaccc)",
   "tools/diagnostics/evdev_touch_injector.c": "hold: Evdev key injection origin unresolved in initial snapshot (964eaccc)",
   "tools/diagnostics/native-focus-root/CMakeLists.txt": "hold: CMake input defining native focus probe (e5fcf19b)",
-  "tools/diagnostics/native-focus-root/README.md": "deferred: batch",
   "tools/diagnostics/native-focus-root/index.vue": "hold: Falcon focus fixture is component template markup (e5fcf19b)",
   "tools/diagnostics/native-focus-root/test-rtti.mjs": "hold: RTTI test slices implementation from BrowserElement source (e5fcf19b)",
   "tools/diagnostics/pen_dma_heap_probe.c": "kernel-gpl",
@@ -2409,11 +2388,47 @@
   "tools/diagnostics/y07_adb_boot.sh": "hold: Device-specific boot marker script lacks independent provenance (964eaccc)"
  },
  "files": {
+  "AGENTS.md": {
+   "after": "3cfa1abc21904f1a3a8ecd53aa700c8024911f8bcbdaecd974efa254e045fb1b",
+   "before": "996e1a45f0afdfe218e73d7c6ba660add33d4b4bae9ffe6d9b1ce29141157806",
+   "body": "996e1a45f0afdfe218e73d7c6ba660add33d4b4bae9ffe6d9b1ce29141157806",
+   "group": "documentation"
+  },
+  "CONTRIBUTING.md": {
+   "after": "1e903315564e9665e55fdedf94050a65a4fda6b33c9a43581d0152c66bc7a427",
+   "before": "550c1044eff47617aa3e31291b4fd0f38bccc1eb26a294a6424c739188a0e54a",
+   "body": "550c1044eff47617aa3e31291b4fd0f38bccc1eb26a294a6424c739188a0e54a",
+   "group": "documentation"
+  },
+  "README.en.md": {
+   "after": "b069636f1db02096037276df1fb1098628d86d42e841ab3ba9d26de56f77a3b1",
+   "before": "cc0a0df2966084144c3881c8fe4717cbaf5b2f7ad02f2354b01c1c67b28bd267",
+   "body": "cc0a0df2966084144c3881c8fe4717cbaf5b2f7ad02f2354b01c1c67b28bd267",
+   "group": "documentation"
+  },
+  "README.md": {
+   "after": "c86119a9ac28c128a6d2cfe28ffbf405087052d0bb5902060818c349348a773c",
+   "before": "41482e5774471481d01aa6d56f8358d6ffb29b033713c359b85d0a1213fa5198",
+   "body": "41482e5774471481d01aa6d56f8358d6ffb29b033713c359b85d0a1213fa5198",
+   "group": "documentation"
+  },
+  "SERVICES.md": {
+   "after": "a11a2322490d6cddd047b36b1c8a53227676efe5dddf05fd787cc33770214842",
+   "before": "f8611c12dd6874e33b62fb5402b36954f49a8ed93ea4c9f7a303fc1b3c220c0e",
+   "body": "f8611c12dd6874e33b62fb5402b36954f49a8ed93ea4c9f7a303fc1b3c220c0e",
+   "group": "documentation"
+  },
   "api-mock/browser.js": {
    "after": "c8a1590dc41932f17ae54e2d2ce50c52f4ac1b91ed50c1d383a49ee7b04a9108",
    "before": "0d4396b6a722f47b454029e4a5ff8cca0f9a31dd120f0f3769c598eb79870898",
    "body": "0d4396b6a722f47b454029e4a5ff8cca0f9a31dd120f0f3769c598eb79870898",
    "group": "pb-candidate-unreviewed"
+  },
+  "chromium/README.md": {
+   "after": "15376a933f4dde5bea2aac8708dd817d91ed4c3b353671bfa3376cf138caac98",
+   "before": "0a1a61427da41ebd6438ba4cba4571bf0caf92db2179ad535b778bed20e88898",
+   "body": "0a1a61427da41ebd6438ba4cba4571bf0caf92db2179ad535b778bed20e88898",
+   "group": "documentation"
   },
   "chromium/args.gn": {
    "after": "9226c02a015db8a933a7ee13f4ff002974e0e924a009e4532e94eda442352d0e",
@@ -3028,9 +3043,9 @@
    "group": "pb-original"
   },
   "chromium/platform/pen-alpha-context.c": {
-   "after": "9434ae330096a9698650c9e6039c3e697429f5c799814422f31e64ca6f92180d",
+   "after": "1c34a8002b0c7799dcaf570771947e116356494a5af3a1ff07dc7dff06324b70",
    "before": "e01743759e9e0df357b391025bbcafbee182f0b4556a59edde329432290eaaf8",
-   "body": "cbabc9e182dbf460e2f65c4ec1d06d3d7e2481e0a350fc97269b9a3d0fcec404",
+   "body": "39515ab41534ffead180d653d5e1ba0b42eb1105f28028c0d275355102c69f71",
    "group": "pb-original"
   },
   "chromium/platform/pen-alpha-gpu.c": {
@@ -3070,9 +3085,9 @@
    "group": "pb-original"
   },
   "chromium/platform/pen-backend.c": {
-   "after": "4ecde9391611c56ebf07661f7d27157b843b7bda356f03372cbf15be841fabcf",
+   "after": "7a051071f9b248853dbcca765f02a9af38c71be20c4b87fc34828bfac6cd1ef1",
    "before": "461b4773f6b7df068c222424fdd63b7f1fecd123b49b692658acd1052819d115",
-   "body": "46b26e5bda445cbf5c763b0d6061ced52ef7b2148d1b7f37c1483099c99a7375",
+   "body": "dbc3e701cd0165cb05411ef6cfe54be535ce48df2821fb227d37691203a9b4cd",
    "group": "pb-original"
   },
   "chromium/platform/pen-cached-gem.c": {
@@ -3274,9 +3289,9 @@
    "group": "pb-original"
   },
   "chromium/platform/pen-rotation.c": {
-   "after": "58525a2f3f4d42bd993b4d6d96847ce37bf1d2022a9b21a10c22c269da6075d9",
+   "after": "471d0ae241b087a460e2557611a451c25b600549acdbe89c92fcc434b6364a04",
    "before": "a1cdcd3bac71b83590680046f0a998ead087dfc4e92c1732f2a0390a5d93b305",
-   "body": "8765f7a7a9aace9d7fbb256c4ae9cee3b40544f6be306da99aa6a7c3e9a03a15",
+   "body": "046523a3d1a482be22ec2c6a935a655425eda91086be4f22dc3eeb8c3a124927",
    "group": "pb-original"
   },
   "chromium/platform/pen-rotation.h": {
@@ -3460,9 +3475,9 @@
    "group": "pb-original"
   },
   "chromium/runtime/pen-gpu-probe.c": {
-   "after": "c645d9b7373c78bc2966757c0eccf4c95f5da5d4cf627842fd71bb25eb0e6ba6",
+   "after": "2f94957f208617958fe811ac9ecacec445690a4d08b75df157fa062581a8c0ca",
    "before": "6095ca5e7531d5521bee27ef04f79cf3cef0280337b3dde0a3db91a2c2d0c401",
-   "body": "9daf25ed3219f9799687630f0b9e0c261b45645960f96bb25940233732015169",
+   "body": "f84d5364625b61314485c1d7d09d0fadc35a034d72bfd8ec801671b18df66957",
    "group": "pb-original"
   },
   "chromium/runtime/pen-gpu-stock-profile.h": {
@@ -3566,6 +3581,12 @@
    "before": "231dbcabcc124d8d67cf8fb5cae3d32d98125b18d9084bf5bc38d1bff876b53f",
    "body": "231dbcabcc124d8d67cf8fb5cae3d32d98125b18d9084bf5bc38d1bff876b53f",
    "group": "pb-candidate-unreviewed"
+  },
+  "chromium/runtime/pen-update-install.md": {
+   "after": "e409f822fe5e1ee63095a76570bb9ee04ee24e383c25c4828a86eb2e4305edf6",
+   "before": "03f7a409351b22bd586604df40bffaf09b5a92a775c3102f41e0d2d0ac8cd38b",
+   "body": "03f7a409351b22bd586604df40bffaf09b5a92a775c3102f41e0d2d0ac8cd38b",
+   "group": "documentation"
   },
   "chromium/runtime/pen-update-native-adapter.h": {
    "after": "32fafa4a821fd2c3fbb8fdd853c630c3b8cac53d6bbe1229dfbbd74e1e30181e",
@@ -4478,6 +4499,12 @@
    "before": "56c4d120aed4418b879ebf171f3a37da6424544987f5bae4eedb60e2a8159b4f",
    "body": "39bac46fe5f58430a9e7b88147cd56f6e3feb7ead400e3a14d58c485bf543c36",
    "group": "pb-original"
+  },
+  "chromium/tests/fixtures/extensions/mv3-browser-api/README.md": {
+   "after": "229345e56bb67b4492473690847a9fc78ef4618dc8fe8c360c2c846f3419f391",
+   "before": "fae4944390fbe98677507272fc532e54370c7ba15e4d8c79e908d6f55969335f",
+   "body": "fae4944390fbe98677507272fc532e54370c7ba15e4d8c79e908d6f55969335f",
+   "group": "documentation"
   },
   "chromium/tests/fixtures/gpu_domain_boundary.h": {
    "after": "8d838e2224d1e41a2081959801e37a47c1a15ab61d296e25df12a37bd64a070c",
@@ -8151,6 +8178,12 @@
    "body": "f4b59568998398e949b76745232a1008192a2d334765573f9a40f12e56660665",
    "group": "pb-tests-unreviewed"
   },
+  "chromium/tests/update_module_integration.md": {
+   "after": "5b2a951d7b39f59b5827eb683e8a9285bc9c3c8e6472412bcb5143e105d61c95",
+   "before": "ed50b79406d25ee0d5133c290996f5be0469a03a046e5a164afa13c23e5c5f9e",
+   "body": "ed50b79406d25ee0d5133c290996f5be0469a03a046e5a164afa13c23e5c5f9e",
+   "group": "documentation"
+  },
   "chromium/tests/update_parallel_headers_test.cc": {
    "after": "533d46b1be3f596bf6716156c65faf4d38448180a2f7b591c8363dab89900854",
    "before": "5cc1486a2cd77a6ba3514c54a2ffcf690fa41c6eed28fa578eace93bd6a0b210",
@@ -8270,6 +8303,18 @@
    "before": "c38749f5ca10377fb8ea733add8806bcfd085a88fe26ba1b7e9b5d9eae925aa2",
    "body": "c38749f5ca10377fb8ea733add8806bcfd085a88fe26ba1b7e9b5d9eae925aa2",
    "group": "pb-tools-unreviewed"
+  },
+  "docs/licensing/header-workflow.md": {
+   "after": "4d5ecf2625aa6d77243bd727d7a69fc7e4dea638d660c876d80991e97d1e6ceb",
+   "before": "2072c67e6e475ea319611886438537005d504663151699143a7a9c09814c5a4f",
+   "body": "2072c67e6e475ea319611886438537005d504663151699143a7a9c09814c5a4f",
+   "group": "documentation"
+  },
+  "docs/licensing/source-delivery-offline.md": {
+   "after": "ec6bc1ae84e2b2aaeb4ec8a55cf5e9bbccb3acdee8cbd054006730b80f6cec6c",
+   "before": "f83a74a9e0ce31eaebee2a1805567dd9cc50b36b5dd6d0d99b63145a884f89aa",
+   "body": "f83a74a9e0ce31eaebee2a1805567dd9cc50b36b5dd6d0d99b63145a884f89aa",
+   "group": "documentation"
   },
   "jsapi/CMakeLists.txt": {
    "after": "e070f19ba8f8c910f24722bb44eeb190c8031ce1fdcda08f87d38241941c8414",
@@ -8572,9 +8617,9 @@
    "group": "pb-original"
   },
   "scripts/audit_contributor_rights.py": {
-   "after": "a2beda1655dbf2d5208b073677f7eb92cba4af0b62fcb498b087b99c4ef5d155",
-   "before": "f82144a25ca40aa5a5b6b4ccaaa5add297cae410c15fc2bbeaa74bd48e2e6b7d",
-   "body": "0dd1ba0ee672b0f21be12132a61524bb4d1825401436f039d183fceb88623dbb",
+   "after": "34033cfac5c9692555cf8c8c2882f1f10306ff1e4971333cd468cbf5885267f7",
+   "before": "34033cfac5c9692555cf8c8c2882f1f10306ff1e4971333cd468cbf5885267f7",
+   "body": "7e15535d1c39d539e2ce30fdc80d2e37fbf7556d5860441e68c2b30bb5bd6168",
    "group": "pb-original"
   },
   "scripts/audit_falcon_sdk.py": {
@@ -8764,9 +8809,9 @@
    "group": "pb-tools-unreviewed"
   },
   "scripts/license_headers.py": {
-   "after": "1484451ace1cf0ca39102660e232122a70fb54b91f34372c2dde024774444940",
-   "before": "1484451ace1cf0ca39102660e232122a70fb54b91f34372c2dde024774444940",
-   "body": "432bedff02164155e860869ec32364e9509178f0c358c3327803a9bbde71c0c0",
+   "after": "4ce066ca45785d21fa9b065bfbdfee679b8458818b6c3d9d98dfc8eed86883d7",
+   "before": "4ce066ca45785d21fa9b065bfbdfee679b8458818b6c3d9d98dfc8eed86883d7",
+   "body": "de0a29ad432bd81607e79832d55c592cc69fe86143e3fdabc8b377d5036a13d3",
    "group": "pb-original"
   },
   "scripts/materialize_sonames.mjs": {
@@ -9135,6 +9180,66 @@
    "body": "080219b1942f0579c7aad0ba9204b1ec4850cd89bcc8f506e670e8f19dcc8a16",
    "group": "pb-penchat-owner"
   },
+  "tools/CAPTIVE_PORTAL.md": {
+   "after": "170940ee4076abaef44240390b438bafccb1beb9baaa5c329074be0fb0d6f055",
+   "before": "387c698d63b7dadf069c0319e955054bffd1fe67874db8d5db17980c10eb89e3",
+   "body": "387c698d63b7dadf069c0319e955054bffd1fe67874db8d5db17980c10eb89e3",
+   "group": "documentation"
+  },
+  "tools/CHROMIUM_BLUETOOTH_AUDIO.md": {
+   "after": "7eeeba01d29aa7c69795bca8529061f211eef2e1494f61c7e9dac9f943bbd2c2",
+   "before": "7b7fe6eee9e2f4ba68d3d369e0493cca125067c02fbf324ef462ac804875ee4c",
+   "body": "7b7fe6eee9e2f4ba68d3d369e0493cca125067c02fbf324ef462ac804875ee4c",
+   "group": "documentation"
+  },
+  "tools/CHROMIUM_LAUNCH_INPUT_DIAGNOSTICS.md": {
+   "after": "a98f3e8259509ca595de72fa00e98e045462b86eda58ab8428e5cf103ab6d506",
+   "before": "b941fb951f0cf08249c046a398cd53378e9a3c52c0db0f9335d615d145c09058",
+   "body": "b941fb951f0cf08249c046a398cd53378e9a3c52c0db0f9335d615d145c09058",
+   "group": "documentation"
+  },
+  "tools/CHROMIUM_PAGE_TOOLS_STATUS.md": {
+   "after": "4dcbad675bb08a22fcaacbbff183cccfe188985f9cacae8ee447320574c5cb0a",
+   "before": "692f5bbfc261298ba6697cc17d1fa18ace11c09c44092a17b9c986084c8ec2fb",
+   "body": "692f5bbfc261298ba6697cc17d1fa18ace11c09c44092a17b9c986084c8ec2fb",
+   "group": "documentation"
+  },
+  "tools/CHROMIUM_PLATFORM_SPLIT.md": {
+   "after": "d85ba981adcb01f77db3d3f8e15a8390549e08a87dd5a701758d4d1d34332425",
+   "before": "fec5c327b2a724cf367870c344030c9adc01e8c8975dc40685deaad3dfc7ce14",
+   "body": "fec5c327b2a724cf367870c344030c9adc01e8c8975dc40685deaad3dfc7ce14",
+   "group": "documentation"
+  },
+  "tools/CHROMIUM_SDK_INPUTS.md": {
+   "after": "8e1d49127b9f849843a69c3dc8caf5bf09aa2d419c9f59cdda1f1322556dc6d9",
+   "before": "917d90c9f1ab27926cd3f3966184cb1f78a49310b2d4b79d11d16dbfe9b36c29",
+   "body": "917d90c9f1ab27926cd3f3966184cb1f78a49310b2d4b79d11d16dbfe9b36c29",
+   "group": "documentation"
+  },
+  "tools/CHROMIUM_UPDATE_BRIDGE_STATUS.md": {
+   "after": "e1a1b9134e19d5015cd86c4c401b4c943015cc1dea8c03a3989a54abfd69836b",
+   "before": "5ed34129ca5ebfb6f3ffcbefacd662eba0f3590a847de81fdd66a3ceeecc939c",
+   "body": "5ed34129ca5ebfb6f3ffcbefacd662eba0f3590a847de81fdd66a3ceeecc939c",
+   "group": "documentation"
+  },
+  "tools/CHROMIUM_UPDATE_RESUME_STATUS.md": {
+   "after": "3d4a8c38ab5a2f879d1e8c56b815ba697f73f482a12f900f27f8367873491a3e",
+   "before": "7fea350e70de41b00da799fe341af51ce40700735349f67cef8273109447c691",
+   "body": "7fea350e70de41b00da799fe341af51ce40700735349f67cef8273109447c691",
+   "group": "documentation"
+  },
+  "tools/KEYBOARD_OPTIMIZATION_STATUS.md": {
+   "after": "bc30d4cac84d16d5c13b82588ec97a3560b9e4baff8c25603ef40a150d17edb4",
+   "before": "42c22facef23b34e45adbcdb02ac6b70033fb03e33331ea5702e1d690950d7cd",
+   "body": "42c22facef23b34e45adbcdb02ac6b70033fb03e33331ea5702e1d690950d7cd",
+   "group": "documentation"
+  },
+  "tools/PB_KEYBOARD_ROTATION_AND_LOADING_EDIT.md": {
+   "after": "0ee1e2c4fa298e34ba10f9ecb4cc0cfeaa0b3c730f0e13564ff0f7944e4f225a",
+   "before": "142d071947105b9953bb37e1dffcdb3ba10047948c839af9ad6955f4fdbb300c",
+   "body": "142d071947105b9953bb37e1dffcdb3ba10047948c839af9ad6955f4fdbb300c",
+   "group": "documentation"
+  },
   "tools/diagnostics/evdev_wake_key.c": {
    "after": "0193612d97157171669b745d3f0a4701c02f4706b93ef17ace32cf9f75750f7e",
    "before": "d703731fc17354a202709be085b217e5ee702f902452e35d645d42a1d8585522",
@@ -9146,6 +9251,12 @@
    "before": "b593a8d3b7746d48afe8ddbfe3b0dfa9dbd8bb5e32419c6e7104b68a85c18e26",
    "body": "b593a8d3b7746d48afe8ddbfe3b0dfa9dbd8bb5e32419c6e7104b68a85c18e26",
    "group": "pb-tools-unreviewed"
+  },
+  "tools/diagnostics/native-focus-root/README.md": {
+   "after": "fac520e2d5d125cf72142373105ca70deb924ba133ceab7ce5e7c7e59b27dc49",
+   "before": "4f332e28a6b2d4012caa0373f4a7728f48de094a1fdfbb95c8d84f808ebc404b",
+   "body": "4f332e28a6b2d4012caa0373f4a7728f48de094a1fdfbb95c8d84f808ebc404b",
+   "group": "documentation"
   },
   "tools/diagnostics/native-focus-root/focus.cpp": {
    "after": "9dfe9693c62266d8f60300d5bfc7d4e2145e8c793462ef019d901857dbe300df",

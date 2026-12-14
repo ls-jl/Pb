@@ -13,7 +13,6 @@
 // 第三方材料仍适用其原有许可。
 // Third-party materials remain under their respective licenses.
 /*
- * AGPL section 7, Covered Pb Code only: LICENSES/Pb-Mali-Linking-Exception-1.0.txt
  * GPU-only plugin: a dedicated context, preserving the caller's EGL binding.
  */
 #include "pen-alpha-gpu.h"
