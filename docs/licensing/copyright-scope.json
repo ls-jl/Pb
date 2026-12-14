@@ -590,7 +590,7 @@
     },
     "README.md": {
       "group": "documentation",
-      "sha256": "c86119a9ac28c128a6d2cfe28ffbf405087052d0bb5902060818c349348a773c"
+      "sha256": "a5a37c6644db69b0eaa52366510b96965925dbdd70836f96e45cdfde369e5c36"
     },
     "REUSE.toml": {
       "group": "project-notices",
@@ -11299,11 +11299,11 @@
     },
     "docs/licensing/header-review.json": {
       "group": "provenance",
-      "sha256": "5c4ef32836cd0f96c51f7a87a5fd36657224e7862bf2727a979b0417dced79fe"
+      "sha256": "77e0b25576fc29a211b7e9eb5c94cf453511b394108ecd5b9c1f06a68aa01994"
     },
     "docs/licensing/header-revisions.json": {
       "group": "provenance",
-      "sha256": "744833181f25188f6de22a028b6e40eac28402055c4e4dfb39ab0c8993ba49be"
+      "sha256": "480c43191ee07c141f16a608d7ca544c33f45a719d3d1f8937b984492905527f"
     },
     "docs/licensing/header-workflow.md": {
       "group": "documentation",
