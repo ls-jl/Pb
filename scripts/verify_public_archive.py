@@ -314,11 +314,18 @@ def check_disclosure(archive, files, manifest, startup, result):
     require(entry is not None and 0 < entry.file_size <= 8 * 1024**2,
             'Missing or oversized first-run entry')
     bundle = archive.read(entry)
-    markers = [b'browserTermsV1', b'decideTerms', '滑到底部'.encode(), '不同意'.encode()]
+    markers = [b'browserTermsV1', b'decideTerms']
+    markers.extend(text.encode() for text in (
+        '滑到底部', '不同意仍可使用离线元素周期表', '条款版本 1.1 · 重点摘要',
+        '自动上传诊断默认关闭，需另行同意', '默认在本机保留最近最多 2 MiB', '停止记录或清空日志',
+        '公告、自动检查更新、更新服务器异常报告和网络登录检测默认开启', '各有独立开关',
+        '总开关暂停自动联网', '服务器可见来源 IP', '启动页诊断上传不跟随浏览器代理',
+        '设置了手动代理时，检测默认关闭', '跟随代理或绕过代理直连'))
     if disabled:
-        markers.append('未启用 Chromium 沙箱'.encode())
+        markers.append('未启用 Chromium 沙箱，网页进程缺少这层隔离'.encode())
     if mali:
-        markers.extend((b'mali-only', '仅适用于采用 Arm 授权 Mali GPU 的设备'.encode()))
+        markers.extend((b'mali-only', '仅适用于采用 Arm 授权 Mali GPU 的设备'.encode(),
+                        '使用 CPU 渲染或自动回退不改变适用范围'.encode()))
     require(all(m in bundle for m in markers), 'Missing first-run disclosure in packaged entry')
 
 

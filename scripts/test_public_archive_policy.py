@@ -83,8 +83,8 @@ def write_runtime(path, payload, manifest, startup=...):
             startup = startup_fixture()
             startup['props']['browser_distribution_target'] = (
                 'mali-only' if manifest['distribution_variant'] == 'gpu-private' else 'generic')
-        archive.writestr('frame.js', 'fixture: browserTermsV1 decideTerms 滑到底部 不同意 mali-only '
-                         '未启用 Chromium 沙箱 仅适用于采用 Arm 授权 Mali GPU 的设备')
+        template = (PROJECT / 'src/pages/frame/terms.vue').read_text().split('</template>')[0]
+        archive.writestr('frame.js', 'fixture: browserTermsV1 decideTerms mali-only ' + template)
         if startup is not None:
             archive.writestr(policy.APP_MANIFEST, startup if isinstance(startup,bytes) else json.dumps(startup))
 
@@ -98,6 +98,24 @@ class ArchiveTestCase(unittest.TestCase):
 
 
 class PublicArchivePolicyTests(ArchiveTestCase):
+    def test_terms_revision_and_material_disclosures_are_required(self):
+        payload, manifest = runtime_fixture()
+        write_runtime(self.archive, payload, manifest)
+        with zipfile.ZipFile(self.archive) as archive:
+            original = archive.read('frame.js').decode()
+        manifest['sandbox_accepted'] = False
+        manifest['runtime_features']['packaged_mali'] = True
+        startup = dict(development_no_sandbox=True, distribution_target='mali-only')
+        for phrase in ('条款版本 1.1', '重点摘要', '需另行同意', '2 MiB', '停止记录或清空日志',
+                       '更新服务器异常报告', '各有独立开关', '总开关', '来源 IP', '不跟随浏览器代理',
+                       '检测默认关闭', '绕过代理直连', '未启用 Chromium 沙箱', 'Arm 授权 Mali GPU',
+                       '自动回退不改变适用范围'):
+            with self.subTest(phrase=phrase), zipfile.ZipFile(self.archive, 'w') as archive:
+                archive.writestr('frame.js', original.replace(phrase, '1.0'))
+                with self.assertRaisesRegex(ValueError, 'first-run disclosure'):
+                    policy.check_disclosure(archive, {'frame.js': archive.getinfo('frame.js')},
+                                            manifest, startup, dict(warnings=[], blockers=[]))
+
     def test_mali_permission_is_indexed_and_required_without_clearing_release_gates(self):
         payload, manifest = runtime_fixture()
         write_runtime(self.archive, payload, manifest)

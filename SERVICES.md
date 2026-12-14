@@ -21,10 +21,17 @@ Third-party materials remain under their respective licenses.
 ## 给使用者
 
 当前实现的接收方、触发时机、Cookie／代理边界和退出行为见
-[在线请求与隐私审计](docs/privacy/network-audit.md)。关闭诊断不等于关闭公告、
-更新检查、扩展商店或网络登录检测，也不等于离线模式。
-网络登录检测可在“网络与代理”中关闭，开启时会绕过浏览器代理做 HTTP 直连检测。
-启动页的原生诊断上传不读取浏览器手动代理，可能直连或采用固件环境代理；
+[在线请求与隐私审计](docs/privacy/network-audit.md)。浏览器条款 1.1 需重新确认。
+不同意仍可使用离线元素周期表。未启用 Chromium 沙箱的版本缺少网页进程隔离保护，
+只应访问可信内容。含专有驱动的安装包仅适用于采用 Arm 授权 Mali GPU 的设备，CPU 回退也不例外。
+
+默认在本机保留最近最多 2 MiB 运行日志，可停止记录或清空。自动上传诊断默认关闭，
+需另行授权；手动反馈每次确认。公告、自动检查更新、更新服务器异常报告和网络登录检测
+默认开启，分别可关闭，不依赖诊断授权。总开关可暂停自动联网，不是离线模式。
+服务器可见来源 IP。网络登录检测通常使用 HTTP 直连；配置手动代理时，检测默认关闭，
+也可选择跟随代理或绕过代理直连。
+启动页自动诊断在代理生效、代理状态不明或暂停自动联网时停止。手动发送需再次确认，
+不跟随浏览器代理，可能直连或采用固件环境代理；
 不要将浏览器代理误认为整个应用所有网络请求的代理。
 
 
@@ -54,6 +61,20 @@ Third-party materials remain under their respective licenses.
 服务变更或停止不撤销已有的软件许可。
 
 ## For users
+
+Browser terms 1.1 require a new decision. Declining leaves the offline periodic table available.
+Without the Chromium sandbox, web processes lack that layer of isolation. Use trusted sites only.
+Packages containing the proprietary driver require an Arm-licensed Mali GPU even on CPU fallback.
+
+Local logging keeps up to 2 MiB by default. You can stop logging or clear the logs.
+Automatic diagnostic uploads are off by default and require separate consent. Manual feedback
+requires confirmation each time. Announcements, automatic update checks, update server error
+reports and network sign-in checks default to on independently of diagnostics. Each has its own
+switch. The master pause stops automatic requests, not web browsing. Servers see the source IP.
+With a manual proxy, HTTP sign-in checks default to off; you can choose to follow or bypass
+the proxy. Automatic launcher reports pause when a proxy is active, its state is unknown or
+optional connections are paused. Manual uploads require confirmation and may connect directly
+or use the firmware environment proxy instead of the browser proxy.
 
 Software licenses govern rights in code. Update checks, package downloads,
 source hosting, diagnostics and support have operators. Obtaining source, a

@@ -190,17 +190,22 @@ function component(file, context) {
 }
 
 for (const options of [{}, { directLaunch: true }, { resumeSession: true }, { recoverUpdate: true }]) {
-  let record = 'startup-notice.v1'
+  const previous = '1.0:true:true'
+  let record = previous
+  let navigationFails = false
   let writable = false
   const events = []
-  function open(maliOnly = true) {
+  function open(maliOnly = true, noSandbox = true) {
     const context = {
       BrowserTerms: {}, createKeyboardBridgeState: () => ({}), createBrowserLifecycleState: () => ({}),
-      appConfig: { props: { development_no_sandbox: true, browser_distribution_target: maliOnly ? 'mali-only' : 'generic' } },
-      $falcon: { navTo: (name, args) => events.push([name, args.termsReturn]) },
+      appConfig: { props: { development_no_sandbox: noSandbox, browser_distribution_target: maliOnly ? 'mali-only' : 'generic' } },
+      $falcon: { navTo(name, args) {
+        if (navigationFails) throw Error('route unavailable')
+        events.push([name, args.termsReturn])
+      } },
       browserPlayer: { launchDiagnostics(req) {
         if (req.operation !== 'browserTermsV1') { events.push(req.operation); return { owner: 'fixture' } }
-        const key = [req.operation, req.maliOnly, req.noSandbox].join(':')
+        const key = ['1.1', req.maliOnly, req.noSandbox].join(':')
         if (writable && req.confirmed) record = key
         return record === key
       } },
@@ -216,41 +221,64 @@ for (const options of [{}, { directLaunch: true }, { resumeSession: true }, { re
   await flush()
   assert.equal(first.termsPending, true)
   assert.deepEqual(events, [], 'old notice does not start a browser or diagnostics')
-  first.decideTerms(false)
-  first.decideTerms(true)
+  const epoch = first.termsEpoch
+  navigationFails = true
+  first.decideTerms(false, epoch)
+  navigationFails = false
+  assert.equal(first.termsReturning, false)
+  first.decideTerms(true, epoch)
+  assert.equal(first.termsPending, true)
+  first.decideTerms(false, first.termsEpoch)
+  first.decideTerms(true, first.termsEpoch)
   assert.deepEqual(events.splice(0), [['index', 'table']])
   const stale = open()
   stale.$page.options.launchIntent = 'launch-123-2'
-  stale.decideTerms(true)
+  const staleEpoch = stale.termsEpoch
+  stale.decideTerms(true, staleEpoch)
+  stale.decideTerms(true, staleEpoch)
   await flush()
   assert.equal(stale.termsPending, true)
   assert.deepEqual(events, [])
   const interrupted = open()
-  interrupted.decideTerms(true)
+  interrupted.decideTerms(true, interrupted.termsEpoch)
   interrupted.onHide()
   await flush()
   assert.deepEqual(events, [], 'Home before the hole is ready cancels entry')
   const transient = open()
-  transient.decideTerms(true); transient.decideTerms(true)
+  transient.decideTerms(true, transient.termsEpoch); transient.decideTerms(true, transient.termsEpoch)
   await flush()
   assert.deepEqual(events.splice(0), ['open','start','initialize'])
   writable = true
   const next = open()
   assert.equal(next.termsPending, true, 'failed write is only valid for that session')
-  next.onHide(); next.decideTerms(true)
-  assert.equal(record, 'startup-notice.v1')
-  next.onShow(); next.decideTerms(true); await flush()
+  next.onHide(); next.decideTerms(true, next.termsEpoch)
+  assert.equal(record, previous)
+  next.onShow(); next.decideTerms(true, next.termsEpoch); await flush()
+  assert.equal(record, '1.1:true:true')
   assert.deepEqual(events.splice(0), ['open','start','initialize'])
   open(); await flush()
   assert.deepEqual(events.splice(0), ['open','start','initialize'])
   assert.equal(open(false).termsPending, true, 'changed risk scope requires a new decision')
+  assert.equal(open(true, false).termsPending, true, 'sandbox change requires a new decision')
 }
 {
+  const copy = read('src/pages/frame/terms.vue').split('</template>')[0]
+  assert.match(copy, /条款版本 1\.1 · 重点摘要[\s\S]*完整条款/)
+  for (const phrase of ['不同意仍可使用离线元素周期表', '网页进程缺少这层隔离', '使用 CPU 渲染也不例外',
+    '自动上传诊断默认关闭，需另行同意', '最近最多 2 MiB', '停止记录或清空日志', '手动反馈每次发送前单独确认',
+    '公告、自动检查更新、更新服务器异常报告和网络登录检测默认开启', '各有独立开关', '总开关暂停自动联网',
+    '来源 IP', '启动页诊断上传不跟随浏览器代理', '设置了手动代理时，检测默认关闭', '跟随代理或绕过代理直连',
+    '若记录未能保存，仅本次有效']) assert.ok(copy.includes(phrase), phrase)
   function terms(height, viewHeight, screen) {
     const decisions = []
     const ctx = { setTimeout, clearTimeout, browserPlayer: { getSystemDisplayConfig: () => screen } }
     const t = component('terms', ctx)
-    t.$emit = (name, value) => decisions.push(value)
+    t.decisionEpoch = 7
+    t.$emit = (name, value, epoch) => {
+      assert.equal(name, 'decision')
+      assert.equal(epoch, t.decisionEpoch)
+      decisions.push(value)
+    }
     t.$refs = { viewport: { height: viewHeight }, body: { height } }
     t.$page = { $dom: { getComponentRect: ref => ({ size: ref }) } }
     ctx.definition.mounted.call(t)

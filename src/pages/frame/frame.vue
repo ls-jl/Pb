@@ -11,7 +11,7 @@ See LICENSE and LICENSES/Pb-Mali-Linking-Exception-1.0.txt.
 <template>
   <div ref="browserRoot" class="frame-page">
     <browser-terms v-if="termsPending && pageVisible && !termsReturning" :key="termsEpoch" :no-sandbox="noSandbox" :mali-only="maliOnly"
-      @decision="decideTerms"></browser-terms>
+      :decision-epoch="termsEpoch" @decision="decideTerms"></browser-terms>
     <hole v-if="!termsPending" ref="browserHole" class="browser-hole" @touchstart="observeHole('holeStart')"
       @touchend="observeHole('holeEnd')" @touchcancel="observeHole('holeCancel')"></hole>
     <div v-if="updateInstallBusy" class="update-install-status">
@@ -106,7 +106,7 @@ export default {
       return (options && options.launchIntent) || ''
     },
     termsRecord(confirmed) {
-      // Change the operation and native record together for the next terms revision.
+      // The native record owns the terms revision (1.1); the bridge operation is stable.
       try {
         return browserPlayer.launchDiagnostics({
           operation: 'browserTermsV1', confirmed,
@@ -116,19 +116,25 @@ export default {
     },
     checkTerms() {
       this.termsEpoch++
+      this.enteringFrame = false
       this.termsIntent = this.currentIntent()
       this.launchOwner = (this.$page && this.$page.options && this.$page.options.observeLaunch) || ''
       this.termsReturning = false
       this.termsPending = true
       if (this.termsRecord(false)) this.enterFrame()
     },
-    decideTerms(accepted) {
+    decideTerms(accepted, epoch) {
+      if (epoch !== this.termsEpoch) return
       if (!this.termsPending || !this.pageVisible || this.frameDisposed || this.termsReturning) return
       if (this.termsIntent !== this.currentIntent()) return this.checkTerms()
       if (accepted !== true) {
         this.termsReturning = true
         try { $falcon.navTo('index', { termsReturn: 'table' }) }
-        catch (_) { this.termsReturning = false; this.checkTerms() }
+        catch (_) {
+          // Remount the finished prompt without turning a refusal into a new entry.
+          this.termsEpoch++
+          this.termsReturning = false
+        }
         return
       }
       // A failed write covers this launch only. No persisted consent is inferred.
