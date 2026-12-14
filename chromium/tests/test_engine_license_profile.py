@@ -132,7 +132,8 @@ class ProfileTests(unittest.TestCase):
                          {k:v for k,v in bilingual.items() if k!='source_files'})
         reviewed=json.loads((root.parent/'docs/licensing/header-review.json').read_bytes())['files']
         native=json.loads((root.parent/'docs/licensing/native-bsd-review.json').read_bytes())['files']
-        changes={v['before']:v['after'] for n,v in reviewed.items() if n not in native}
+        later=json.loads((root.parent/'docs/licensing/bsd-followup.json').read_bytes())['files']
+        changes={v['before']:v['after'] for n,v in reviewed.items() if n not in native and n not in later}
         self.assertEqual(bilingual['source_files'],{
             k:changes.get(v,v) if k.startswith('pen_browser/') else v
             for k,v in profile['source_files'].items()})
@@ -141,6 +142,14 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(profile,dict(bilingual,source_files={
             k:pins.get(v,v) if k.startswith('pen_browser/') else v
             for k,v in bilingual['source_files'].items()}))
+        prior=profile
+        profile=json.loads((root/'licenses/engine-metadata-d309-bsd-followup.json').read_text())
+        updates={n.replace('chromium/embedder/','pen_browser/'):v for n,v in later.items()}
+        expected=prior['source_files'].copy()
+        for name in expected.keys() & updates.keys():
+            self.assertEqual(expected[name],updates[name]['before'])
+            expected[name]=updates[name]['after']
+        self.assertEqual(profile,dict(prior,source_files=expected))
         owned={name:digest for name,digest in profile['source_files'].items() if name.startswith('pen_browser/')}
         self.assertTrue(set(previous['source_files']) <= set(profile['source_files']))
         self.assertTrue({n for n in current if n.startswith('pen_browser/pen_window')} <= owned.keys())

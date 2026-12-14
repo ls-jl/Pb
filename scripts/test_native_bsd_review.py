@@ -46,11 +46,40 @@ class NativeReview(unittest.TestCase):
             with self.assertRaises(ValueError):
                 h.native_header_change(path,actual+b'// new code\n')
 
+    def test_followup(self):
+        review = h.bsd_followup()
+        survey = json.loads((h.ROOT/'docs/licensing/chromium-attribution.json').read_bytes())
+        self.assertEqual(review['chromium'], survey['chromium']['revision'])
+        self.assertEqual([len(review[k]) for k in ('files','derived','held')], [30,4,156])
+        previous = json.loads((h.ROOT/'docs/licensing/native-bsd-review.json').read_bytes())['files']
+        expected = {p for p,v in survey['files'].items() if v['group']=='chromium-bsd-review'}
+        import capsule_origin
+        self.assertEqual(set(review['files']) | set(review['derived']) | set(review['held']),
+                         expected - set(previous) - capsule_origin.PATHS)
+        for name, row in review['derived'].items():
+            source = survey['files'][name]
+            self.assertEqual(row['sha256'], source['sha256'])
+            self.assertEqual({k:row[k] for k in source['longest_match']}, source['longest_match'])
+        for name, row in review['files'].items():
+            source = survey['files'][name]
+            self.assertEqual(source['header'], row['header'])
+            self.assertEqual(source['introduced'], row['introduced'])
+            self.assertEqual(source['snapshot'], bool(row.get('legacy_blob')))
+            self.assertIsNone(source['longest_match'])
+            data = (h.ROOT/name).read_bytes()
+            notice = h.header(name).encode()
+            self.assertTrue(data.startswith(notice))
+            original = (survey['headers'][row['header']]+'\n').encode()+data[len(notice):]
+            self.assertEqual(h.sha(original), source['sha256'], name)
+            self.assertEqual(h.native_header_change(name,original)[0], data)
+            with self.assertRaises(ValueError):
+                h.native_header_change(name,data+b' ')
+
     def test_other_bsd_files_unchanged(self):
         survey=json.loads((h.ROOT/'docs/licensing/chromium-attribution.json').read_bytes())
         import capsule_origin
         retained=set(survey['files'])-set(h.native_review())-capsule_origin.PATHS
-        self.assertEqual(len(retained),200)
+        self.assertEqual(len(retained),170)
         for path in retained:
             self.assertEqual(h.sha((h.ROOT/path).read_bytes()),survey['files'][path]['sha256'],path)
 

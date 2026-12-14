@@ -50,14 +50,26 @@ def sha(data):
 
 
 @lru_cache(maxsize=1)
+def bsd_followup():
+    return json.loads((ROOT/'docs/licensing/bsd-followup.json').read_bytes())
+
+
+@lru_cache(maxsize=1)
 def native_review():
-    return json.loads((ROOT/'docs/licensing/native-bsd-review.json').read_bytes())['files']
+    first = json.loads((ROOT/'docs/licensing/native-bsd-review.json').read_bytes())['files']
+    later = bsd_followup()['files']
+    if first.keys() & later.keys():
+        raise ValueError('Duplicate native review')
+    return {**first, **later}
 
 
 def native_header_change(name, raw):
     row = native_review()[name]
-    old = (b'// Copyright 2026 The Chromium Authors\n'
-           b'// Use of this source code is governed by a BSD-style license in LICENSE.\n')
+    old = b'// Copyright 2026 The Chromium Authors\n' + {
+        'H3': b'// Use of this source code is governed by a BSD-style license in LICENSE.\n',
+        'H4': (b'// Use of this source code is governed by a BSD-style license that can be\n'
+               b'// found in the LICENSE file.\n'),
+    }[row.get('header', 'H3')]
     new = header(name).encode()
     if sha(raw) == row['before'] and raw.startswith(old):
         body = raw[len(old):]

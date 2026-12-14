@@ -39,7 +39,7 @@ HOLDER = 'Copyright (c) 2026 ls-jl and the respective Pb copyright holders'
 ORIGINS = 'chromium/shared/source-origins.json'
 BSD = 'chromium/embedder/LICENSE'
 BSD_SURVEY = 'docs/licensing/chromium-attribution.json'
-BSD_GROUPS = ('chromium-bsd-review', 'chromium-bsd-retained', 'pb-bsd-review')
+BSD_GROUPS = ('chromium-bsd-review', 'chromium-bsd-retained', 'pb-bsd-review', 'chromium-bsd-derived')
 THIRD = 'THIRD_PARTY_LICENSES.md'
 IME = 'chromium/input-method/'
 SDK = 'jsapi/iot-miniapp-sdk/'
@@ -103,6 +103,8 @@ GROUPS = {
                                  'Review borrowed build and ABI material.', 'AGENTS.md', 'LICENSING.md'),
     'pb-research-unreviewed': group('Process-isolation research inputs without a conclusive header; '
                                     'merge provenance is not proof of exclusive rights.', 'tools/PB_PROCESS_ISOLATION.md'),
+    'chromium-bsd-derived': group('Contains matching upstream implementation sections. Preserve BSD notices.',
+                                  BSD, 'docs/licensing/bsd-followup.json', 'docs/licensing/bsd-followup.md'),
     'chromium-bsd-retained': group('Retain earlier upstream Chromium Authors credits and BSD notices '
                                    'on the extensions adaptations, including alongside newer credits.',
                                    BSD, 'chromium/sources.json'),
@@ -227,6 +229,7 @@ EXACT = {
                      'docs/licensing/header-review.json',
                      'docs/licensing/legacy-review.json', 'docs/licensing/historical-prose.json',
                      'docs/licensing/native-bsd-review.json',
+                     'docs/licensing/bsd-followup.json',
                      'chromium/dependency-patches/mpp/reviewed.json',
                      'chromium/baseline.json', 'chromium/glibc229_sources.json',
                      'chromium/patches/upstream-manifest.json', 'src/assets/periodic/provenance.json',
@@ -422,6 +425,8 @@ def classify(path, data):
             return 'pb-bsd-review'
         if re.search(r'Copyright (2012|2014|2017) The Chromium Authors', header):
             return 'chromium-bsd-retained'
+        if path in headers.bsd_followup()['derived']:
+            return 'chromium-bsd-derived'
         return 'chromium-bsd-review'
     if identifiers and (identifiers != [DUAL] or not PB_HEADER.search(header)):
         return 'unreviewed'
@@ -497,6 +502,9 @@ def inventory():
     for name in capsule_approved(ROOT):
         if files.get(name, {}).get('group') != 'pb-original':
             raise ValueError('Recheck capsule ownership/header: ' + name)
+    for name, review in headers.bsd_followup()['derived'].items():
+        if files.get(name) != dict(group='chromium-bsd-derived', sha256=review['sha256']):
+            raise ValueError('Recheck upstream-derived source: '+name)
     for name, review in headers.native_review().items():
         if files.get(name) != dict(group='pb-original',sha256=review['after']):
             raise ValueError('Recheck scoped native source: '+name)
