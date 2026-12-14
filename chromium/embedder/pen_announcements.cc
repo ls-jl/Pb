@@ -22,10 +22,27 @@ Announcements::Announcements(base::RepeatingClosure changed,
     std::shared_ptr<net::ProxyConfigService> proxy)
     : network_(std::move(proxy)), changed_(std::move(changed)) {}
 Announcements::~Announcements() { Shutdown(); }
+void Announcements::SetAutomaticEnabled(bool enabled) {
+  if (stopped_ || automatic_enabled_ == enabled) return;
+  automatic_enabled_ = enabled;
+  if (enabled) {
+    if (ready_ && !loading_) Begin(true);
+    return;
+  }
+  if (!automatic_fetch_) return;
+  timer_.Stop();
+  weak_.InvalidateWeakPtrs();
+  if (request_) network_.Cancel(request_);
+  request_ = 0;
+  loading_ = automatic_fetch_ = false;
+  error_.clear();
+  DismissAutomatic();
+  Changed();
+}
 void Announcements::BrowserReady() {
   if (ready_ || stopped_) return;
   ready_ = true;
-  Begin(true);
+  if (automatic_enabled_) Begin(true);
 }
 void Announcements::Refresh() {
   if (ready_ && !stopped_ && !loading_) Begin(false);
@@ -37,7 +54,7 @@ void Announcements::Begin(bool automatic) {
   request_ = 0;
   attempts_ = 0;
   loading_ = true;
-  automatic_ = automatic;
+  automatic_fetch_ = automatic_ = automatic;
   auto_pending_ = false;
   error_.clear();
   Fetch();

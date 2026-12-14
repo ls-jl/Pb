@@ -161,6 +161,8 @@ class DiagnosticsQueue {
   // User clear action: all pending categories, same consent epoch and throttle
   // histories. Does not silently authorize any collection or reset rate limits.
   bool ClearPending(base::Time now);
+  // Preserve device reports, launcher groups, consent and throttle history.
+  bool ClearServerIssues(base::Time now);
   bool RetryPending(base::Time now);
   // expected_epoch MUST be captured by GetConsent BEFORE starting collection.
   // A revoke/re-enable cycle rejects the old snapshot even when enabled again.
@@ -190,7 +192,7 @@ class DiagnosticsQueue {
   bool Load(base::Time now, base::DictValue* state,
             DiagnosticsConsent* consent);
   bool Save(const base::DictValue& state);
-  bool RemoveDeviceRecords(base::DictValue* state, bool guest_only);
+  bool RemoveRecords(base::DictValue* state, std::string_view kind, bool guest_only);
   DiagnosticsEnqueueResult Store(base::DictValue report,
                                 DeviceReportOptions options,
                                 base::Time now,

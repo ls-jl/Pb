@@ -25,6 +25,7 @@ class Announcements final {
   explicit Announcements(base::RepeatingClosure changed,
       std::shared_ptr<net::ProxyConfigService> proxy = nullptr);
   ~Announcements();
+  void SetAutomaticEnabled(bool enabled);
   void BrowserReady();
   void Refresh();
   void Shutdown();
@@ -52,6 +53,7 @@ class Announcements final {
   size_t selected_ = 0;
   unsigned attempts_ = 0;
   bool ready_ = false, stopped_ = false, loading_ = false;
+  bool automatic_enabled_ = true, automatic_fetch_ = false;
   bool automatic_ = false, auto_pending_ = false;
   base::WeakPtrFactory<Announcements> weak_{this};
 };

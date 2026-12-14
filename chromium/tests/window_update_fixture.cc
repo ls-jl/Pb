@@ -216,6 +216,7 @@ struct AnnouncementLifecycle {
 struct UpdateLifecycleTimer {unsigned stops=0;void Stop(){++stops;}};
 struct UpdateLifecycleDeparture {bool busy()const{return false;}};
 struct UpdateLifecyclePortal {
+  void Suspend(){SetEnabled(false);}
   bool enabled=true;unsigned changes=0;
   void SetEnabled(bool value){enabled=value;++changes;}
 };
@@ -307,6 +308,7 @@ class Window {
   void PerformConfirmedAction(){if(confirmation_=="diagnostics_send")update_controller_->SendRuntimeLogs();else update_controller_->ClearDiagnostics();BackPanel();}
   void UpdateToolbar(){RefreshUpdateNotice();}
   void ApplyPreferenceEffects(int){}
+  void ApplyNetworkPolicy(){portal_->SetEnabled(PreferenceEnabled(state_.profile.settings,"captive_portal_detection"));}
   unsigned local_install_cancels=0;
   void CancelLocalExtensionInstall(){++local_install_cancels;}
   bool BeginRestart(int);
@@ -405,6 +407,8 @@ int main() {
     assert(contains(diagnostic.panel_view,diagnostic.Text("diagnostics_no_token")));
     assert(!button(diagnostic.panel_view,diagnostic.Text("diagnostics_send"))->enabled);
     service->diagnostic.launcher_loaded=true;service->diagnostic.upload_configured=true;
+    diagnostic.OnUpdateChanged();
+    assert(!button(diagnostic.panel_view,diagnostic.Text("diagnostics_send"))->enabled);
     service->diagnostic.log_bytes=65536;service->diagnostic.manual_status="1234abcd:uploading:1:0";
     diagnostic.OnUpdateChanged();
     assert(button(diagnostic.panel_view,diagnostic.Text("diagnostics_cancel_manual"))->enabled);

@@ -222,6 +222,16 @@ class Window final : public content::WebContentsDelegate,
   std::vector<InternalPageRow> BuildUpdateRows();
   std::vector<InternalPageRow> BuildDiagnosticsRows();
   void ConfigureDiagnostics();
+  void ApplyNetworkPolicy();
+  void SyncLauncherNetwork();
+  enum class LogAction { kInspect, kEnable, kDisable, kClear };
+  void ChangeRunLog(LogAction);
+  bool portal_options_open_=false;
+  std::optional<bool> launcher_network_;
+  bool log_busy_=false;
+  bool log_enabled_=true;
+  bool log_loaded_=false;
+  uint64_t log_bytes_=0;
   void OpenDiagnosticsPanel();
   void ToggleDiagnosticsConsent();
   void RetryDiagnostics();

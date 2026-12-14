@@ -19,6 +19,7 @@ class ProfileProxyConfig final : public net::ProxyConfigService,
       std::unique_ptr<net::ProxyConfigService> system = nullptr);
   ~ProfileProxyConfig() override;
   void SetPreferences(const Preferences&);
+  void PinPortalRoute(const net::ProxyConfigWithAnnotation&);
   void Bind(network::mojom::NetworkContextParams*);
   void AddObserver(net::ProxyConfigService::Observer*) override;
   void RemoveObserver(net::ProxyConfigService::Observer*) override;
@@ -30,6 +31,7 @@ class ProfileProxyConfig final : public net::ProxyConfigService,
   void Publish(const net::ProxyConfigWithAnnotation&, ConfigAvailability);
   std::unique_ptr<net::ProxyConfigService> system_;
   std::string mode_, server_;
+  std::unique_ptr<net::ProxyConfigWithAnnotation> portal_route_;
   base::ObserverList<net::ProxyConfigService::Observer>::Unchecked observers_;
   mojo::RemoteSet<network::mojom::ProxyConfigClient> clients_;
 };

@@ -19,6 +19,8 @@
 #include "pen_browser/pen_proxy_test.h"
 #include "pen_browser/pen_portal.h"
 #include "pen_browser/pen_portal_login.h"
+#include "pen_browser/pen-run-log.h"
+#include "pen_browser/pen_announcements.h"
 #include "pen_browser/pen_file_chooser.h"
 #include "pen_browser/pen_internal_page.h"
 #include "pen_browser/pen_downloads.h"
@@ -721,6 +723,7 @@ void Window::DismissPanel() {
 }
 void Window::ShowPanel(Panel panel,bool returning) {
   if (exiting_ || pending_restart_) return;
+  portal_options_open_=false;
   if(panel!=Panel::kProxy)proxy_test_.reset();
   if(panel_==Panel::kRotation && panel!=panel_ && orientation_ && orientation_->state() &&
      pen_orientation_calibrating(orientation_->state()->calibration_step))orientation_->Request(PEN_ORIENT_CALIBRATE_CANCEL);
@@ -743,6 +746,7 @@ void Window::ShowPanel(Panel panel,bool returning) {
       !InternalRoute(panel_,choice_key_,selected_extension_).is_valid() &&
       internal_route_==InternalRoute(panel,choice_key_,selected_extension_);
   panel_=panel;tabs_open_=panel==Panel::kTabs;++panel_epoch_;
+  if(panel==Panel::kPrivacy && !log_busy_) ChangeRunLog(LogAction::kInspect);
   const bool show_internal=InternalRoute(panel,choice_key_,selected_extension_).is_valid();
   if (show_internal) SaveInternalEntry(panel,returning);
   else if (InternalPageVisible())
@@ -805,9 +809,67 @@ void Window::SelectMenu(MenuAction action) {
 bool Window::AcceptPanelReply(uint64_t epoch) const {
   return !closing_ && !exiting_ && !pending_restart_ && panel_epoch_==epoch;
 }
+void Window::SyncLauncherNetwork() {
+  // The host clears the previous grant on start. An unchanged grant must not
+  // be replaced: the native recorder treats any replacement as revocation.
+  const bool allow=portal_ && portal_->AllowsNativeAuto() && state_.profile.id!=0 &&
+      !PreferenceEnabled(state_.global,"pause_automatic_network") && !pending_restart_ && !exiting_;
+  if(launcher_network_==allow)return;
+  launcher_network_=allow;
+  io_->PostTaskAndReplyWithResult(FROM_HERE,base::BindOnce([](std::string work,bool grant) {
+    const int dir=private_state::Directory(work);
+    if(dir<0)return false;
+    const bool ok=grant ? private_state::Atomic(dir,"auto-network.v1","allow") :
+        (unlinkat(dir,"auto-network.v1",0)==0 || errno==ENOENT);
+    close(dir);return ok;
+  },Workdir(),allow),base::BindOnce([](base::WeakPtr<Window> w,bool expected,bool ok) {
+    if(!w || ok || w->launcher_network_!=expected)return;
+    w->launcher_network_.reset();
+    w->status_=w->Text("diagnostics_storage_failed");
+    if(w->panel_==Panel::kPrivacy && !w->exiting_)w->RebuildPanel();
+  },weak_factory_.GetWeakPtr(),allow));
+}
+
+void Window::ApplyNetworkPolicy() {
+  const bool paused=PreferenceEnabled(state_.global,"pause_automatic_network");
+  if(announcements_)announcements_->SetAutomaticEnabled(
+      !paused && PreferenceEnabled(state_.global,"automatic_announcements"));
+  if(update_controller_)update_controller_->SetPrivacyPolicy(paused,
+      PreferenceEnabled(state_.global,"automatic_updates"),
+      PreferenceEnabled(state_.global,"report_update_issues"));
+  if(portal_)portal_->Configure(PreferenceEnabled(state_.profile.settings,"captive_portal_detection"),
+      paused,state_.profile.settings,static_cast<BrowserContext*>(context_.get())->proxy_config());
+  SyncLauncherNetwork();
+}
+
+void Window::ChangeRunLog(LogAction action) {
+  if(log_busy_ || closing_ || exiting_ || pending_restart_ ||
+     (state_.profile.id==0 && action!=LogAction::kInspect))return;
+  log_busy_=true;
+  struct Result { bool ok,enabled; uint64_t bytes; };
+  io_->PostTaskAndReplyWithResult(FROM_HERE,base::BindOnce([](std::string work,LogAction op) {
+    run_log::Journal journal(work);
+    bool ok=journal.valid();
+    if(op==LogAction::kClear)ok=journal.Clear();
+    if(op==LogAction::kDisable || op==LogAction::kEnable)ok=journal.SetEnabled(op==LogAction::kEnable);
+    return Result{ok,journal.Enabled(),journal.Bytes()};
+  },Workdir(),action),base::BindOnce([](base::WeakPtr<Window> w,LogAction op,uint64_t epoch,Result result) {
+    if(!w || w->closing_ || w->exiting_)return;
+    w->log_busy_=false;
+    w->log_loaded_=result.ok || w->log_loaded_;
+    w->log_enabled_=result.enabled;w->log_bytes_=result.bytes;
+    if(w->panel_!=Panel::kPrivacy || w->pending_restart_)return;
+    if(!result.ok)w->status_=w->Text("diagnostics_log_storage");
+    else if(op==LogAction::kDisable && result.bytes && w->AcceptPanelReply(epoch)) {
+      w->ConfirmAction("clear_run_logs",0);return;
+    } else if(op!=LogAction::kInspect)w->status_=w->Text("saved");
+    w->RebuildPanel();
+  },weak_factory_.GetWeakPtr(),action,panel_epoch_));
+}
+
 void Window::ApplyPreferenceEffects(const PreferenceEffects& effects) {
-  if(effects.portal && portal_)portal_->SetEnabled(PreferenceEnabled(state_.profile.settings,"captive_portal_detection"));
   if(effects.proxy) static_cast<BrowserContext*>(context_.get())->SetPreferences(state_.profile.settings);
+  if(effects.portal || effects.proxy) ApplyNetworkPolicy();
   if(effects.audio_gain && audio_routes_) audio_routes_->SetGainPercent(AudioGainPercent(state_.global));
   if(effects.global_ui) {ApplyTheme();PublishGesturePolicy();}
   if(effects.page) ApplyPreferences(effects.reload);
@@ -871,9 +933,18 @@ void Window::TestProxy() {
     if(window && window->AcceptPanelReply(epoch))window->RebuildPanel();
   },weak_factory_.GetWeakPtr(),epoch));
 }
-void Window::CheckPortal() {if(portal_ && !closing_ && !exiting_ && !pending_restart_)portal_->Check(true);}
+void Window::CheckPortal() {
+  if(!portal_ || closing_ || exiting_ || pending_restart_)return;
+  if(!portal_->NeedsDirectConfirmation()){portal_->Check(true);return;}
+  dialogs_->ShowNative(Text("portal_check"),Text("portal_direct_confirm"),base::BindOnce(
+    [](base::WeakPtr<Window> w,uint64_t panel,uint64_t route,bool yes) {
+      if(w && yes && w->AcceptPanelReply(panel) && w->portal_ && w->portal_->epoch()==route)
+        w->portal_->Check(true,true);
+    },weak_factory_.GetWeakPtr(),panel_epoch_,portal_->epoch()));
+}
 void Window::PortalChanged() {
   if(closing_ || exiting_ || pending_restart_ || !portal_)return;
+  SyncLauncherNetwork();
   if(portal_->state()==Portal::State::kOnline && portal_login_ && portal_login_->IsOpen()) {
     portal_login_->Close();RestoreContentInputFocus();
   }
@@ -882,7 +953,8 @@ void Window::PortalChanged() {
       !widget_->IsActive() || fullscreen_ || panel_!=Panel::kNone ||
       (keyboard_ && (keyboard_->IsLocalOpen() || keyboard_->IsSystemOpen())))return;
   portal_prompt_epoch_=portal_->epoch();
-  dialogs_->ShowNative(Text("portal_login"),Text("portal_prompt"),base::BindOnce(
+  dialogs_->ShowNative(Text("portal_login"),Text(portal_->login_route().endpoint.empty() ?
+      "portal_prompt":"portal_prompt_proxy"),base::BindOnce(
       [](base::WeakPtr<Window> w,uint64_t epoch,bool yes) {
         if(w && yes && w->portal_ && w->portal_->epoch()==epoch)w->OpenPortalLogin();
       },weak_factory_.GetWeakPtr(),portal_->epoch()));
@@ -893,7 +965,7 @@ void Window::OpenPortalLogin() {
   if(!PortalLoginUrl(url))return;
   portal_login_=std::make_unique<PortalLogin>(widget_.get(),dark_,Preference(state_.global,"language")=="en",
       base::BindRepeating(&Window::CheckPortal,weak_factory_.GetWeakPtr()));
-  if(!portal_login_->Show(url)){portal_login_.reset();status_=Text("failed");if(panel_==Panel::kProxy)RebuildPanel();}
+  if(!portal_login_->Show(url,portal_->login_route())){portal_login_.reset();status_=Text("failed");if(panel_==Panel::kProxy)RebuildPanel();}
 }
 void Window::SavePreference(std::string key,std::string value,bool global) {
   if(closing_ || exiting_ || pending_restart_) return;
@@ -1444,6 +1516,25 @@ void Window::RebuildPanel(int scroll_offset) {
       break;
     case Panel::kProxy: {
       toggle("captive_portal_detection");
+      const auto strategy=Preference(state_.profile.settings,"captive_portal_proxy");
+      row(Text("captive_portal_proxy"),base::BindRepeating([](Window* w) {
+        w->portal_options_open_=!w->portal_options_open_;
+        w->RebuildPanel();
+      },base::Unretained(this)));
+      style("choice",Text("portal_strategy_hint"),Text(("portal_route_"+strategy).c_str()));
+      internal_rows.back().id="portal-route";
+      internal_rows.back().action_key=portal_options_open_?"collapse":"expand";
+      if(portal_options_open_) {
+        for(const char* mode:{"off","proxy","bypass"}) {
+          row(Text((std::string("portal_route_")+mode).c_str()),base::BindRepeating(
+              [](Window* w,std::string value) {
+                w->portal_options_open_=false;
+                w->ChangePreference("captive_portal_proxy",value,false);
+              },base::Unretained(this),std::string(mode)));
+          style("option",Text((std::string("portal_hint_")+mode).c_str()),{},strategy==mode);
+          internal_rows.back().id=std::string("portal-option-")+mode;
+        }
+      }
       const auto network=portal_?portal_->state():Portal::State::kUnknown;
       const char* network_text=network==Portal::State::kChecking?"portal_checking":
           network==Portal::State::kOnline?"portal_online":network==Portal::State::kLogin?"portal_required":
@@ -1451,7 +1542,7 @@ void Window::RebuildPanel(int scroll_offset) {
       internal_rows.push_back({Text(network_text),{},false,true,{},"portal-status"});
       style(network==Portal::State::kLogin?"alert":"note");
       row(Text("portal_check"),base::BindRepeating(&Window::CheckPortal,base::Unretained(this)),false,
-          network!=Portal::State::kChecking && network!=Portal::State::kDisabled);style("action");
+          network!=Portal::State::kChecking);style("action");
       if(network==Portal::State::kLogin) {
         row(Text("portal_login"),base::BindRepeating(&Window::OpenPortalLogin,base::Unretained(this)));style("primary");
       }
@@ -1592,7 +1683,28 @@ void Window::RebuildPanel(int scroll_offset) {
       }
       choice("cookie_policy");
       if(panel_==Panel::kPrivacy) navigate("site_permissions",Panel::kPermissions);
-      if(panel_==Panel::kPrivacy) navigate("diagnostics",Panel::kDiagnostics);
+      if(panel_==Panel::kPrivacy) {
+        const bool owner=state_.profile.id!=0;
+        section("privacy_automatic");
+        toggle("pause_automatic_network",true,owner,Text("pause_automatic_hint"));
+        toggle("automatic_announcements",true,owner);
+        toggle("automatic_updates",true,owner);
+        toggle("report_update_issues",true,owner,Text("report_update_hint"));
+        toggle("captive_portal_detection",false,true,Text("portal_strategy_hint"));
+        navigate("proxy",Panel::kProxy);
+        if(!owner)info("guest",Text("privacy_guest_hint"));
+        section("diagnostics_local_logs");
+        row(Text("record_run_logs"),base::BindRepeating(&Window::ChangeRunLog,base::Unretained(this),
+            log_enabled_?LogAction::kDisable:LogAction::kEnable),false,owner && log_loaded_ && !log_busy_);
+        style("toggle",Text("record_logs_hint"),{},log_enabled_);
+        internal_rows.back().id="log-recording";
+        internal_rows.back().action_key=log_enabled_?"disable":"enable";
+        info("log_usage",log_loaded_ ? base::NumberToString16((log_bytes_+1023)/1024)+u" KiB / 2 MiB" : u"...");
+        row(Text("clear_run_logs"),base::BindRepeating(&Window::ConfirmAction,base::Unretained(this),
+            std::string("clear_run_logs"),int64_t(0)),true,owner && log_loaded_ && !log_busy_ && log_bytes_);
+        style("danger");
+        navigate("diagnostics",Panel::kDiagnostics);
+      }
       section("privacy_section_clear");
       for(const char* action:{"clear_site","clear_cache","clear_history"}) {
         row(Text(action),base::BindRepeating(&Window::ConfirmAction,base::Unretained(this),std::string(action),int64_t(0)),true);
@@ -1821,6 +1933,20 @@ void Window::RebuildPanel(int scroll_offset) {
       break;
     }
     case Panel::kConfirm: {
+      if(confirmation_=="clear_run_logs") {
+        auto message=Text("confirm_logs")+u"\n"+base::NumberToString16((log_bytes_+1023)/1024)+
+                     u" KiB\n"+Text("clear_logs_hint");
+        auto* label=list->AddChildView(std::make_unique<views::Label>(std::move(message)));
+        label->SetMultiLine(true);label->SetAllowCharacterBreak(true);
+        label->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+        label->SetFontList(ChromeFont(native_scale,14));label->SetEnabledColor(Foreground(dark_));
+        label->SizeToFit(std::max(1,root_->width()-2*kPageToolsPadding));
+        row(Text("keep_logs"),base::BindRepeating(&Window::BackPanel,base::Unretained(this)));
+        style("action");
+        row(Text("clear_run_logs"),base::BindRepeating(&Window::PerformConfirmedAction,
+            base::Unretained(this)),true,!log_busy_);
+        style("danger");break;
+      }
       // A question naming what is affected, what follows from it, then the
       // destructive button and cancel.
       const bool enabled = confirmation_ != "extension_remove" || !extension_operation_pending_;
@@ -2067,6 +2193,13 @@ void Window::ConfirmAction(std::string action,int64_t target) {
 }
 void Window::PerformConfirmedAction() {
   if(exiting_ || pending_restart_ || panel_!=Panel::kConfirm || removing_data_) return;
+  if(confirmation_=="clear_run_logs") {
+    if(!log_busy_ && state_.profile.id!=0) {
+      ChangeRunLog(LogAction::kClear);
+      BackPanel();
+    }
+    return;
+  }
   if (confirmation_ == "diagnostics_send" || confirmation_ == "diagnostics_clear") {
     if (!update_controller_ || updates_stopped_ || update_controller_->diagnostics().busy) return;
     const bool send = confirmation_ == "diagnostics_send";

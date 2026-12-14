@@ -44,7 +44,7 @@ bool Window::BeginRestart(int code) {
   if(exiting_ || pending_restart_ || tab_departure_.busy() || (code!=72 && code!=73 && code!=75)) return false;
   if(update_controller_ && update_controller_->snapshot().stage==UpdateStage::kInstalling)return false;
   proxy_test_.reset();
-  portal_login_.reset();if(portal_)portal_->SetEnabled(false);
+  portal_login_.reset();if(portal_)portal_->Suspend();
   CancelToolbarVisibility();
   pending_restart_=code;status_=Text("busy");
   file_chooser_->Cancel();
@@ -65,7 +65,7 @@ bool Window::BeginRestart(int code) {
 void Window::CancelRestart() {
   if(closing_ || exiting_ || !pending_restart_) return;
   pending_restart_=0;
-  if(portal_)portal_->SetEnabled(PreferenceEnabled(state_.profile.settings,"captive_portal_detection"));
+  ApplyNetworkPolicy();
   auto extension_window = weak_factory_.GetWeakPtr();
   if (auto* extensions = static_cast<BrowserContext*>(context_.get())->extensions())
     extensions->SetSuspended(false);

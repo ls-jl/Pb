@@ -269,7 +269,8 @@ struct UpdateController::Storage {
     launcher_request=id;return true;
   }
   struct Upload { std::string id; std::string gzip; std::string bearer; base::Time retry; bool device = false; };
-  Upload NextReport(bool allow_device, bool guest) {
+  Upload NextReport(bool allow_device, bool allow_server, bool guest,
+                    const std::optional<std::string>& manual) {
     Upload result;
     const auto token = Bearer();
     if (token.empty()) return result;
@@ -280,7 +281,10 @@ struct UpdateController::Storage {
     if (!queue->List(now, &pending)) return result;
     for (const auto& item : pending) {
       if (!item.automatic_retry) continue;
-      if (item.kind == "device" && (!allow_device || (guest && !item.guest_ephemeral))) continue;
+      if (item.kind == "device") {
+        if (!allow_device || (guest && !item.guest_ephemeral) ||
+            (manual && !manual->empty() && item.event_id != *manual)) continue;
+      } else if (!allow_server || manual) continue;
       if (item.retry_after > now) {
         if (result.retry.is_null() || item.retry_after < result.retry) result.retry = item.retry_after;
         continue;
@@ -292,7 +296,7 @@ struct UpdateController::Storage {
     return result;
   }
   DiagnosticsEnqueueResult Collect(DiagnosticsInputs inputs, DeviceReportOptions options,
-      std::shared_ptr<std::atomic<uint64_t>> generation, uint64_t expected) {
+      std::shared_ptr<std::atomic<uint64_t>> generation, uint64_t expected, std::string* id) {
     auto* queue = Queue();
     DiagnosticsConsent consent;
     if (!queue || !queue->GetConsent(&consent)) return DiagnosticsEnqueueResult::kStorageError;
@@ -309,10 +313,10 @@ struct UpdateController::Storage {
       if (const auto* version = app ? app->FindString("version") : nullptr;
           version && update::Version::Parse(*version)) inputs.app_build = *version;
     }
+    if (generation->load() != expected) return DiagnosticsEnqueueResult::kConsentChanged;
     const auto snapshot = CollectDeviceDiagnostics(inputs);
     if (generation->load() != expected) return DiagnosticsEnqueueResult::kConsentChanged;
-    std::string id;
-    return queue->EnqueueDevice(snapshot, options, consent.epoch, base::Time::Now(), &id);
+    return queue->EnqueueDevice(snapshot, options, consent.epoch, base::Time::Now(), id);
   }
 };
 
@@ -344,15 +348,90 @@ void UpdateController::Initialize() {
         else if (self->ready_) self->BrowserReady();
       }, weak_factory_.GetWeakPtr()));
 }
+void UpdateController::CancelCatalogRequests() {
+  for (const auto id : requests_) if (id != upload_request_) network_->Cancel(id);
+  std::erase_if(requests_, [this](uint64_t id) { return id != upload_request_; });
+}
+void UpdateController::ClearServerIssues() {
+  io_->PostTaskAndReplyWithResult(FROM_HERE, base::BindOnce(
+      [](std::shared_ptr<Storage> storage) {
+        auto* queue = storage->Queue();
+        return queue && queue->ClearServerIssues(base::Time::Now());
+      }, storage_), base::BindOnce([](base::WeakPtr<UpdateController> self, bool ok) {
+        if (!self || self->stopped_) return;
+        if (!ok) self->diagnostics_.message = "diagnostics_storage_failed";
+        self->RefreshDiagnostics();
+      }, weak_factory_.GetWeakPtr()));
+}
+void UpdateController::SetPrivacyPolicy(bool paused, bool auto_update, bool server_reports) {
+  if (stopped_) return;
+  const bool updates = AutomaticUpdates();
+  const bool devices = AutomaticDiagnostics();
+  const bool reports = ServerReports();
+  // Defer startup cleanup until ConfigureDiagnostics identifies Guest. A
+  // session-only Guest restriction must not delete the owner's queued issues.
+  const bool clear = server_reports_ && !server_reports &&
+      (policy_set_ || diagnostics_configured_ || ready_) && !diagnostics_guest_;
+  policy_set_ = true;
+  paused_ = paused;
+  auto_update_ = auto_update;
+  server_reports_ = server_reports;
+  bool changed = false;
+  if (!AutomaticUpdates()) {
+    auto_timer_.Stop();
+    if (state_.stage == UpdateStage::kChecking && automatic_check_) {
+      ++generation_;
+      check_timer_.Stop();
+      CancelCatalogRequests();
+      catalog_.reset();
+      state_.stage = UpdateStage::kIdle;
+      state_.message.clear();
+      changed = true;
+    }
+  } else if (!updates && state_.stage != UpdateStage::kCancelled) {
+    ScheduleAutomaticCheck();
+  }
+  if (!ServerReports()) {
+    report_check_ = false;
+    ++*report_generation_;
+  }
+  if (clear) ClearServerIssues();
+  if (!AutomaticDiagnostics() && diagnostics_collecting_ && collecting_automatic_) {
+    ++*diagnostics_generation_;
+    diagnostics_collecting_ = diagnostics_.busy = false;
+    diagnostics_automatic_started_ = false;
+    changed = true;
+  }
+  if (devices != AutomaticDiagnostics() || reports != ServerReports()) {
+    retry_timer_.Stop();
+    // A disk selection has no known category until its reply arrives.
+    const bool allowed = upload_is_device_ ? AutomaticDiagnostics() : ServerReports();
+    if (upload_active_ && !upload_manual_ && (!upload_request_ || !allowed)) CancelUpload();
+    if (ready_) {
+      UploadPending();
+      if (!devices && AutomaticDiagnostics()) {
+        auto alive = weak_factory_.GetWeakPtr();
+        StartAutomaticDiagnostics();
+        if (!alive || stopped_) return;
+      }
+    }
+  }
+  if (changed) Notify();
+}
+void UpdateController::StartAutomaticDiagnostics() {
+  if (ready_ && diagnostics_configured_ && AutomaticDiagnostics() &&
+      !diagnostics_automatic_started_ && !diagnostics_.busy) {
+    diagnostics_automatic_started_ = true;
+    CollectDiagnostics(true);
+  }
+}
 void UpdateController::BrowserReady() {
   if (stopped_) return;
+  if (!ready_ && !diagnostics_configured_ && !server_reports_) ClearServerIssues();
   ready_ = true;
-  if (diagnostics_configured_ && !diagnostics_guest_ && !diagnostics_automatic_started_) {
-    diagnostics_automatic_started_ = true;
-    const auto alive = weak_factory_.GetWeakPtr();
-    CollectDiagnostics(true);
-    if (!alive || stopped_) return;
-  }
+  const auto alive = weak_factory_.GetWeakPtr();
+  StartAutomaticDiagnostics();
+  if (!alive || stopped_) return;
   UploadPending();
   if (!initialized_) return;
   if (!install_trial_.empty() && state_.stage == UpdateStage::kIdle) {
@@ -371,13 +450,14 @@ void UpdateController::BrowserReady() {
     const GURL url=*transport_trial_; transport_trial_.reset();
     StartDownload(url,Install()); return;
   }
-  if (state_.stage != UpdateStage::kIdle || auto_timer_.IsRunning()) return;
+  if (!AutomaticUpdates() || state_.stage != UpdateStage::kIdle || auto_timer_.IsRunning()) return;
   auto_timer_.Start(FROM_HERE, base::Seconds(5), base::BindOnce(
       &UpdateController::StartCheck, weak_factory_.GetWeakPtr(), true));
 }
 void UpdateController::ScheduleAutomaticCheck() {
-  if (stopped_ || !ready_ || !initialized_ || last_check_.is_null()) return;
-  const auto delay = std::clamp(last_check_ + base::Days(1) - base::Time::Now(),
+  if (stopped_ || !ready_ || !initialized_ || !AutomaticUpdates()) return;
+  const auto delay = last_check_.is_null() ? base::Seconds(5) :
+      std::clamp(last_check_ + base::Days(1) - base::Time::Now(),
       base::Seconds(5), base::Days(1));
   auto_timer_.Start(FROM_HERE, delay, base::BindOnce(
       &UpdateController::StartCheck, weak_factory_.GetWeakPtr(), true));
@@ -403,8 +483,7 @@ void UpdateController::ToggleTestChannel() {
   auto_timer_.Stop();check_timer_.Stop();
   if (cancelled_) *cancelled_=true;
   if (download_) download_->Cancel();
-  for (const auto id : requests_) if (id!=upload_request_) network_->Cancel(id);
-  std::erase_if(requests_,[this](uint64_t id){return id!=upload_request_;});
+  CancelCatalogRequests();
   install_.Reset();catalog_.reset();transport_trial_.reset();
   dismissed_=false;state_.notice=false;state_.target.clear();state_.notes.clear();
   state_.progress={};state_.message.clear();state_.stage=UpdateStage::kIdle;
@@ -422,6 +501,7 @@ void UpdateController::ToggleTestChannel() {
   Notify();
 }
 void UpdateController::StartCheck(bool automatic) {
+  if (automatic && (!AutomaticUpdates() || state_.stage == UpdateStage::kVerified)) return;
   if (stopped_ || !initialized_ || state_.channel_pending || state_.stage == UpdateStage::kChecking ||
       state_.stage == UpdateStage::kDownloading || state_.stage == UpdateStage::kVerifying ||
       state_.stage == UpdateStage::kInstalling) return;
@@ -429,6 +509,8 @@ void UpdateController::StartCheck(bool automatic) {
   if (automatic && !last_check_.is_null() && now - last_check_ < base::Days(1) &&
       last_check_ - now < base::Days(1)) { ScheduleAutomaticCheck(); return; }
   last_check_ = now;
+  automatic_check_ = automatic;
+  report_check_ = ServerReports();
   io_->PostTask(FROM_HERE, base::BindOnce([](std::shared_ptr<Storage> storage,base::Time now,bool test) {
     WriteUpdateState(storage->root,test?"last-check-test":"last-check",
         base::NumberToString(now.InSecondsFSinceUnixEpoch()));
@@ -552,6 +634,7 @@ void UpdateController::NoteFetched(uint64_t generation, update::Version version,
 void UpdateController::CatalogComplete(uint64_t generation) {
   if (stopped_ || generation != generation_ || state_.stage != UpdateStage::kChecking) return;
   check_timer_.Stop();
+  CancelCatalogRequests();
   auto selected = catalog_->Select();
   if (!selected.target && catalog_incomplete_) { Fail("update_check_failed"); return; }
   state_.notes = std::move(selected.notes);
@@ -563,6 +646,7 @@ void UpdateController::CatalogComplete(uint64_t generation) {
   Notify();
   if (!alive || stopped_ || generation != generation_) return;
   ScheduleAutomaticCheck();
+  if (!report_check_ || !ServerReports()) return;
   std::vector<ServerIssue> issues;
   for (const auto& issue : selected.issues) {
     if (issues.size() == 16) break;
@@ -571,29 +655,40 @@ void UpdateController::CatalogComplete(uint64_t generation) {
   }
   if (issues.empty()) return;
   io_->PostTaskAndReplyWithResult(FROM_HERE, base::BindOnce(
-      [](std::shared_ptr<Storage> storage, std::vector<ServerIssue> issues) {
+      [](std::shared_ptr<Storage> storage, std::vector<ServerIssue> issues,
+          std::shared_ptr<std::atomic<uint64_t>> gate, uint64_t expected) {
+        if (gate->load() != expected) return false;
         auto* queue = storage->Queue(); std::string id;
         return queue && queue->EnqueueServerIssues(issues, base::Time::Now(), &id) == DiagnosticsEnqueueResult::kQueued;
-      }, storage_, std::move(issues)), base::BindOnce(
-      [](base::WeakPtr<UpdateController> self, uint64_t generation, bool) {
-        if (self && !self->stopped_ && generation == self->upload_generation_)
+      }, storage_, std::move(issues), report_generation_, report_generation_->load()), base::BindOnce(
+      [](base::WeakPtr<UpdateController> self, uint64_t generation, uint64_t policy, bool queued) {
+        if (self && !self->stopped_ && queued && generation == self->upload_generation_ &&
+            policy == self->report_generation_->load())
           self->UploadPending();
-      }, weak_factory_.GetWeakPtr(), upload_generation_));
+      }, weak_factory_.GetWeakPtr(), upload_generation_, report_generation_->load()));
 }
 void UpdateController::UploadPending() {
   if (stopped_ || upload_active_) return;
+  const bool device = ready_ && diagnostics_configured_ && (AutomaticDiagnostics() || manual_report_);
+  if (!device && !ServerReports()) return;
   upload_active_ = true;
+  upload_manual_ = manual_report_.has_value();
   upload_is_device_ = false;
   upload_request_ = 0;
   const auto generation = ++upload_generation_;
   io_->PostTaskAndReplyWithResult(FROM_HERE, base::BindOnce(
-      [](std::shared_ptr<Storage> storage, bool device, bool guest) {
-        return storage->NextReport(device, guest);
-      }, storage_, ready_ && diagnostics_configured_, diagnostics_guest_),
+      [](std::shared_ptr<Storage> storage, bool device, bool server, bool guest,
+          std::optional<std::string> manual) {
+        return storage->NextReport(device, server, guest, manual);
+      }, storage_, device, ServerReports(), diagnostics_guest_, std::exchange(manual_report_, std::nullopt)),
       base::BindOnce([](base::WeakPtr<UpdateController> self, uint64_t generation, Storage::Upload report) {
         if (!self || self->stopped_ || generation != self->upload_generation_) return;
         if (report.id.empty()) {
           self->upload_active_ = false;
+          if (self->upload_manual_ || self->manual_report_) {
+            self->UploadPending();
+            return;
+          }
           if (!report.retry.is_null()) self->retry_timer_.Start(FROM_HERE,
               std::max(base::Seconds(1), report.retry - base::Time::Now()),
               self.get(), &UpdateController::UploadPending);
@@ -641,7 +736,7 @@ void UpdateController::UploadComplete(uint64_t generation, std::string id, Servi
             accepted ? "diagnostics_sent" : "diagnostics_upload_failed";
         self->RefreshDiagnostics();
         if (saved) self->UploadPending();
-        else self->retry_timer_.Start(FROM_HERE, base::Seconds(30),
+        else if (self->AutomaticDiagnostics()) self->retry_timer_.Start(FROM_HERE, base::Seconds(30),
             self.get(), &UpdateController::UploadPending);
       }, weak_factory_.GetWeakPtr(), generation, accepted));
 }
@@ -651,8 +746,16 @@ void UpdateController::ConfigureDiagnostics(DiagnosticsInputs inputs, bool guest
   diagnostics_inputs_ = std::move(inputs);
   diagnostics_guest_ = guest;
   diagnostics_configured_ = true;
+  if (guest) {
+    ++*report_generation_;
+    report_check_ = false;
+    CancelUpload();
+  } else if (!server_reports_) {
+    ClearServerIssues();
+  }
   RefreshDiagnostics();
   diagnostics_timer_.Start(FROM_HERE,base::Seconds(1),this,&UpdateController::RefreshDiagnostics);
+  StartAutomaticDiagnostics();
 }
 void UpdateController::RequestLauncherDiagnostics(std::string action) {
   if(stopped_ || (action=="enable" && diagnostics_guest_) || diagnostics_.busy)return;
@@ -677,20 +780,23 @@ void UpdateController::RequestLauncherDiagnostics(std::string action) {
 void UpdateController::SendRuntimeLogs() { RequestLauncherDiagnostics("manualUpload"); }
 void UpdateController::CancelManualDiagnostics() { RequestLauncherDiagnostics("cancelManual"); }
 void UpdateController::SetLauncherDiagnosticsConsent(bool enabled) { RequestLauncherDiagnostics(enabled?"enable":"disable"); }
+void UpdateController::CancelUpload() {
+  ++upload_generation_;
+  if (upload_request_) {
+    network_->Cancel(upload_request_);
+    requests_.erase(upload_request_);
+  }
+  upload_request_ = 0;
+  upload_active_ = false;
+}
 void UpdateController::CancelDeviceDiagnostics() {
   ++*diagnostics_generation_;
+  manual_report_.reset();
+  if (diagnostics_collecting_) diagnostics_.busy = false;
   diagnostics_collecting_=false;
   // A prepared disk reply has no request ID yet. Retire that reply as well as
   // live device uploads, without cancelling an independent server upload/GET.
-  if (upload_active_ && (upload_is_device_ || !upload_request_)) {
-    ++upload_generation_;
-    if (upload_request_) {
-      network_->Cancel(upload_request_);
-      requests_.erase(upload_request_);
-    }
-    upload_request_ = 0;
-    upload_active_ = false;
-  }
+  if (upload_active_ && (upload_is_device_ || !upload_request_)) CancelUpload();
   retry_timer_.Stop();
 }
 void UpdateController::RefreshDiagnostics() { DiagnosticsAction(0); }
@@ -701,10 +807,7 @@ void UpdateController::DiagnosticsAction(int action) {
   if(!action && (diagnostics_refresh_pending_ || diagnostics_collecting_))return;
   if(!action)diagnostics_refresh_pending_=true;
   if (action) CancelDeviceDiagnostics();
-  if (action == 4 && upload_request_) {
-    network_->Cancel(upload_request_); requests_.erase(upload_request_);
-    upload_request_ = 0; upload_active_ = false; ++upload_generation_;
-  }
+  if (action == 4 && upload_request_) CancelUpload();
   const auto generation = diagnostics_generation_->load();
   if (action) diagnostics_.busy = true;
   io_->PostTaskAndReplyWithResult(FROM_HERE, base::BindOnce(
@@ -726,7 +829,9 @@ void UpdateController::DiagnosticsAction(int action) {
         if (!self || self->stopped_)return;
         if(!action)self->diagnostics_refresh_pending_=false;
         if(generation != self->diagnostics_generation_->load())return;
+        if (!action && self->diagnostics_collecting_) return;
         if (!action && status.message.empty()) status.message = self->diagnostics_.message;
+        if (action == 3 && status.message.empty()) self->manual_report_ = std::string();
         const bool changed=self->diagnostics_!=status;
         self->diagnostics_ = std::move(status);
         const bool collect = action == 1 && self->diagnostics_.enabled && self->ready_ && !self->diagnostics_guest_;
@@ -741,9 +846,10 @@ void UpdateController::DiagnosticsAction(int action) {
 }
 void UpdateController::CollectDiagnostics(bool automatic) {
   if (stopped_ || !ready_ || !diagnostics_configured_ || diagnostics_.busy ||
-      (automatic && diagnostics_guest_)) return;
+      (automatic && !AutomaticDiagnostics())) return;
   diagnostics_.busy = true;
   diagnostics_collecting_ = true;
+  collecting_automatic_ = automatic;
   const auto generation = diagnostics_generation_->load();
   DeviceReportOptions options;
   options.trigger = automatic ? DeviceReportTrigger::kAutomatic : DeviceReportTrigger::kManual;
@@ -752,14 +858,19 @@ void UpdateController::CollectDiagnostics(bool automatic) {
   io_->PostTaskAndReplyWithResult(FROM_HERE, base::BindOnce(
       [](std::shared_ptr<Storage> storage, DiagnosticsInputs inputs, DeviceReportOptions options,
           std::shared_ptr<std::atomic<uint64_t>> gate, uint64_t generation) {
-        return storage->Collect(std::move(inputs), std::move(options), gate, generation);
+        std::string id;
+        auto result = storage->Collect(std::move(inputs), std::move(options), gate, generation, &id);
+        return std::make_pair(result, std::move(id));
       }, storage_, diagnostics_inputs_, options, diagnostics_generation_, generation), base::BindOnce(
-      [](base::WeakPtr<UpdateController> self, uint64_t generation, bool automatic, DiagnosticsEnqueueResult result) {
+      [](base::WeakPtr<UpdateController> self, uint64_t generation, bool automatic,
+          std::pair<DiagnosticsEnqueueResult, std::string> collected) {
         if (!self || self->stopped_ || generation != self->diagnostics_generation_->load()) return;
         self->diagnostics_collecting_ = false;
         self->diagnostics_.busy = false;
-        if (result == DiagnosticsEnqueueResult::kQueued) self->diagnostics_.message = "diagnostics_queued";
-        else if (!automatic) self->diagnostics_.message = "diagnostics_collect_failed";
+        if (collected.first == DiagnosticsEnqueueResult::kQueued) {
+          self->diagnostics_.message = "diagnostics_queued";
+          if (!automatic) self->manual_report_ = std::move(collected.second);
+        } else if (!automatic) self->diagnostics_.message = "diagnostics_collect_failed";
         self->RefreshDiagnostics();
         self->UploadPending();
       }, weak_factory_.GetWeakPtr(), generation, automatic));

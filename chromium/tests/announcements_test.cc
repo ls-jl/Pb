@@ -109,6 +109,34 @@ void Startup() {
   h.controller.Refresh(); h.Reply(4, 200, R"({"schema_version":1,"announcements":[]})");
   CHECK(h.controller.entries().empty() && !h.controller.auto_pending());
 }
+void AutomaticPrivacy() {
+  Harness h;
+  h.controller.SetAutomaticEnabled(false);
+  h.controller.BrowserReady();
+  CHECK(h.network().requests.empty());
+  h.controller.SetAutomaticEnabled(true);
+  auto late = h.network().Take(1);
+  h.controller.DismissAutomatic();
+  h.controller.SetAutomaticEnabled(false);
+  CHECK(h.network().requests.at(1).cancelled && !h.controller.loading());
+  h.controller.Refresh();
+  std::move(late).Run(Response(200, kFeed));
+  CHECK(h.controller.loading() && h.controller.entries().empty());
+  h.controller.SetAutomaticEnabled(true);
+  h.controller.SetAutomaticEnabled(false);
+  h.Reply(2, 200, kFeed);
+  CHECK(!h.controller.auto_pending() && h.controller.entries().size() == 2);
+  h.controller.SetAutomaticEnabled(true);
+  h.Reply(3, 503);
+  h.controller.SetAutomaticEnabled(false);
+  h.Advance(120);
+  CHECK(!h.controller.loading() && h.network().requests.size() == 3);
+  h.controller.SetAutomaticEnabled(true);
+  h.Reply(4, 200, kFeed);
+  CHECK(h.controller.auto_pending());
+  h.controller.SetAutomaticEnabled(false);
+  CHECK(!h.controller.auto_pending() && h.controller.entries().size() == 2);
+}
 void Retry() {
   Harness h; h.controller.BrowserReady();
   h.Reply(1, 503); CHECK(h.controller.loading());
@@ -151,5 +179,5 @@ void Destroyed() {
 int main(int argc, char** argv) {
   base::CommandLine::Init(argc, argv);
   base::subtle::ScopedTimeClockOverrides clocks(Now, Ticks, nullptr);
-  Parser(); NetworkPolicy(); Startup(); Retry(); TimeoutAndExit(); Destroyed();
+  Parser(); NetworkPolicy(); Startup(); AutomaticPrivacy(); Retry(); TimeoutAndExit(); Destroyed();
 }

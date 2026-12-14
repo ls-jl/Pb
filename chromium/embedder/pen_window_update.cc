@@ -426,7 +426,7 @@ std::vector<InternalPageRow> Window::BuildDiagnosticsRows() {
   if (!status.message.empty()) {paragraph(Text(status.message.c_str()),"message");style("note");}
   add("diagnostics_send",base::BindRepeating(&Window::ConfirmAction,weak_factory_.GetWeakPtr(),
       std::string("diagnostics_send"),int64_t(0)),status.loaded && status.launcher_loaded &&
-      status.upload_configured && !status.busy && update_ready_notified_ &&
+      status.upload_configured && status.log_bytes && !status.busy && update_ready_notified_ &&
       status.manual_status.find(":waiting:")==std::string::npos && status.manual_status.find(":uploading:")==std::string::npos,"primary");
   add("diagnostics_retry",base::BindRepeating(&Window::RetryDiagnostics,weak_factory_.GetWeakPtr()),
       status.loaded && !status.busy && status.pending!=0);

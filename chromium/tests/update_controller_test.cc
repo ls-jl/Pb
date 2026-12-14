@@ -142,7 +142,7 @@ struct Harness {
   base::FilePath handed_path;
   pen::update::ArchiveResult handed_result;
 
-  Harness() {
+  explicit Harness(bool apply_policy = true) {
     CHECK(temporary.CreateUniqueTempDir());
     work = temporary.GetPath().AppendASCII("work");
     assets = temporary.GetPath().AppendASCII("assets");
@@ -162,6 +162,7 @@ struct Harness {
           if (self->on_changed) self->on_changed.Run();
         }, base::Unretained(this)));
     observed = controller.get();
+    if (apply_policy) controller->SetPrivacyPolicy(false, true, true);
   }
   ~Harness() {
     on_changed.Reset();
@@ -860,6 +861,136 @@ void ConfigureDeviceDiagnostics(Harness& h, bool guest = false) {
   h.controller->ConfigureDiagnostics(std::move(inputs), guest);
   h.Pump();
 }
+void PrivacyAutomaticCheck() {
+  Harness h(false);
+  h.controller->SetPrivacyPolicy(false, false, true);
+  h.controller->BrowserReady();
+  h.Ready();
+  h.Advance(base::Days(2));
+  CHECK(h.Pending().empty());
+  h.controller->SetPrivacyPolicy(false, true, true);
+  h.Advance(base::Seconds(5));
+  const auto id = h.Only("/chromium/");
+  auto late = h.Network().Take(id);
+  h.controller->SetPrivacyPolicy(false, false, true);
+  CHECK(h.Network().requests.at(id).cancelled);
+  h.Check();
+  std::move(late).Run(Response(200, "root"));
+  h.controller->SetPrivacyPolicy(true, true, true);
+  h.Pump();
+  CHECK(h.Pending("/2.0.0/").empty());
+  h.Reply("/chromium/", Response(200, "root"));
+  h.Reply("/2.0.0/", Response(200, "release"));
+  h.Reply("release_note.md", Response(200, "notes"));
+  auto job = h.Download();
+  h.controller->SetPrivacyPolicy(false, true, true);
+  h.controller->SetPrivacyPolicy(true, false, false);
+  h.Advance(base::Days(2));
+  CHECK(!job->cancelled && h.controller->snapshot().stage == UpdateStage::kDownloading);
+  CHECK(h.Pending().empty());
+}
+void PrivacyStaleIssueWorker() {
+  Harness h;
+  h.Token();
+  h.Ready();
+  h.Check();
+  h.Reply("/chromium/", Response(200, "root"));
+  pen::controller_listings["ambiguous"] = {true, {"a.amr", "b.amr"}};
+  auto fetched = h.Network().Take(h.Only("/2.0.0/"));
+  std::move(fetched).Run(Response(200, "ambiguous"));
+  CHECK(h.ui->One() && h.controller->snapshot().stage == UpdateStage::kCurrent);
+  h.controller->SetPrivacyPolicy(true, true, true);
+  h.controller->SetPrivacyPolicy(false, true, true);
+  h.Pump();
+  CHECK(h.Queue().empty() && h.Pending().empty());
+  h.Issue();
+  CHECK(h.Pending("/api/logs").size() == 1);
+}
+void PrivacyServerReports() {
+  Harness h;
+  h.Token();
+  h.controller->SetPrivacyPolicy(false, false, true);
+  h.Issue();
+  auto id = h.Only("/api/logs");
+  auto late = h.Network().Take(id);
+  h.controller->SetPrivacyPolicy(false, false, false);
+  CHECK(h.Network().requests.at(id).cancelled);
+  std::move(late).Run(Response(503));
+  h.Pump();
+  CHECK(h.Queue().empty());
+  h.Advance(base::Days(2));
+  h.Issue();
+  CHECK(h.Queue().empty() && h.Pending().empty());
+  h.controller->SetPrivacyPolicy(false, false, true);
+  h.Issue();
+  h.Reply("/api/logs", Response(503));
+  h.controller->SetPrivacyPolicy(true, false, true);
+  h.Advance(base::Days(1));
+  CHECK(h.Pending().empty() && h.Queue().size() == 1);
+  h.controller->BrowserReady();
+  h.controller->SetPrivacyPolicy(false, false, true);
+  CHECK(h.io->One());
+  h.controller->SetPrivacyPolicy(false, false, false);
+  h.Pump();
+  CHECK(h.Pending().empty() && h.Queue().empty());
+}
+void PrivacyStartup(bool guest) {
+  Harness h(false);
+  h.Ready();
+  h.Token();
+  pen::DiagnosticsQueue queue;
+  CHECK(queue.Open(h.work.AppendASCII("diagnostics")));
+  CHECK(queue.SetDeviceConsent(true, now));
+  pen::DiagnosticsConsent consent;
+  CHECK(queue.GetConsent(&consent));
+  std::string server, device;
+  CHECK(queue.EnqueueServerIssues({{"2.0.0", "multiple_amr", 2, 0}}, now, &server) ==
+        pen::DiagnosticsEnqueueResult::kQueued);
+  base::DictValue snapshot;
+  snapshot.Set("app_build", "1.0.0");
+  CHECK(queue.EnqueueDevice(snapshot, {pen::DeviceReportTrigger::kAutomatic},
+      consent.epoch, now, &device) == pen::DiagnosticsEnqueueResult::kQueued);
+  if (guest) h.controller->SetPrivacyPolicy(false, false, false);
+  ConfigureDeviceDiagnostics(h, guest);
+  h.controller->BrowserReady();
+  CHECK(!h.controller->diagnostics().busy);
+  h.Advance(base::Seconds(30));
+  h.Issue();
+  CHECK(h.Pending().empty() && h.Queue().size() == 2);
+  if (guest) {
+    h.controller->SetPrivacyPolicy(false, false, true);
+    h.Advance(base::Seconds(2));
+    CHECK(h.Pending().empty() && h.Queue().size() == 2);
+    return;
+  }
+  h.controller->SetPrivacyPolicy(true, false, false);
+  h.Pump();
+  CHECK(h.Queue().size() == 1 && h.Queue().front().event_id == device);
+  CHECK(h.Pending().empty());
+  pen::DiagnosticsQueueTestPeer::Collect(*h.controller);
+  h.Pump();
+  const auto manual = h.Only("/api/logs");
+  h.controller->SetPrivacyPolicy(true, true, true);
+  CHECK(!h.Network().requests.at(manual).cancelled);
+  h.Reply("/api/logs", Response(201, R"({"ok":true})"));
+  CHECK(h.Queue().size() == 1 && h.Queue().front().event_id == device);
+  h.controller->SetPrivacyPolicy(false, false, false);
+  CHECK(h.controller->diagnostics().busy);
+  h.controller->SetPrivacyPolicy(true, false, false);
+  h.Pump();
+  CHECK(!h.controller->diagnostics().busy && h.Pending().empty());
+  h.controller->SetPrivacyPolicy(false, false, false);
+  h.Pump();
+  auto id = h.Only("/api/logs");
+  h.controller->SetPrivacyPolicy(false, false, true);
+  CHECK(!h.Network().requests.at(id).cancelled);
+  h.controller->SetPrivacyPolicy(true, false, true);
+  CHECK(h.Network().requests.at(id).cancelled);
+  h.Advance(base::Days(1));
+  CHECK(h.Pending().empty() && h.Queue().front().event_id == device);
+  pen::DiagnosticsConsent after;
+  CHECK(queue.GetConsent(&after) && after.enabled && after.epoch == consent.epoch);
+}
 void ConfirmedManualDeviceUploadAndRevoke() {
   Harness h; h.Ready(); h.Token(); ConfigureDeviceDiagnostics(h);
   pen::DiagnosticsQueueTestPeer::Collect(*h.controller); h.Pump();
@@ -944,6 +1075,7 @@ void LauncherDiagnosticsShareManualTask() {
   host(decoded.id,"1234abcd:cancelled:1:0");
   h.controller->RefreshDiagnostics();h.Pump();
   CHECK(!h.controller->diagnostics().busy);
+  h.controller->SetPrivacyPolicy(true, false, false);
   h.controller->SendRuntimeLogs();h.Pump();
   CHECK(base::ReadFileToString(h.work.AppendASCII("launcher-diagnostics-request"),&request));
   CHECK(pen::launch_ui::Decode(request,decoded) && decoded.action=="manualUpload");
@@ -1098,6 +1230,11 @@ void IssuesBoundedTo16() {
 
 struct Case { const char* name; void (*run)(); };
 const Case cases[] = {
+  {"privacy_automatic_check", PrivacyAutomaticCheck},
+  {"privacy_server_reports", PrivacyServerReports},
+  {"privacy_stale_issue_worker", PrivacyStaleIssueWorker},
+  {"privacy_startup", [] { PrivacyStartup(false); }},
+  {"privacy_guest", [] { PrivacyStartup(true); }},
   {"launcher_diagnostics_shared_manual_task", LauncherDiagnosticsShareManualTask},
   {"launcher_diagnostics_guest_cannot_enable", LauncherDiagnosticsGuestCannotEnable},
   {"launcher_diagnostics_shutdown_before_disk", LauncherDiagnosticsShutdownBeforeDisk},

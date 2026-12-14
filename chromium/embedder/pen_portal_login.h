@@ -7,11 +7,12 @@
 class GURL;
 namespace views {class Widget;}
 namespace pen {
+struct PortalRoute;
 class PortalLogin final {
  public:
   PortalLogin(views::Widget* parent,bool dark,bool english,base::RepeatingClosure recheck);
   ~PortalLogin();
-  bool Show(const GURL&);
+  bool Show(const GURL&, PortalRoute&);
   void Close();
   bool IsOpen() const;
  private:

@@ -14,6 +14,7 @@
 #include "pen_portal_login.h"
 #include "pen_portal.h"
 #include "pen_browser_context.h"
+#include "pen_proxy_config.h"
 #include "pen_native_keyboard.h"
 #include "pen_local_keyboard_theme.h"
 #include "pen_strings.h"
@@ -85,13 +86,17 @@ class PortalLogin::Impl final : public content::WebContentsDelegate,
   Impl(views::Widget* parent,bool dark,bool english,base::RepeatingClosure recheck)
       :dark_(dark),english_(english),recheck_(std::move(recheck)) {if(parent)parent_.Observe(parent);}
   ~Impl() override {Close();}
-  bool Show(const GURL& url) {
-    if(!PortalLoginUrl(url) || !parent_.IsObserving() || parent_closed_)return false;
+  bool Show(const GURL& url, PortalRoute& route) {
+    if(!route.valid || !PortalLoginUrl(url) || !parent_.IsObserving() || parent_closed_)return false;
     Close();
     const auto path=base::CommandLine::ForCurrentProcess()->GetSwitchValuePath("pen-workdir");
-    context_=BrowserContext::Create(path,true,{{"proxy_mode","direct"},{"javascript_enabled","1"},
+    // Start blocked until the guest's ProfileProxyConfig has the probe snapshot.
+    context_=BrowserContext::Create(path,true,{{"proxy_mode","manual"},{"javascript_enabled","1"},
         {"cookie_policy","0"},{"site_profile","mobile"}});
     if(!context_)return false;
+    std::static_pointer_cast<ProfileProxyConfig>(context_->proxy_config())->PinPortalRoute(route.config);
+    automatic_recheck_=!route.one_shot;
+    invalidation_=route.invalidated.Add(base::BindRepeating(&Impl::Close,weak_.GetWeakPtr()));
     auto view=std::make_unique<LoginRoot>(dark_,english_,base::BindRepeating(&Impl::RequestClose,weak_.GetWeakPtr()),
         base::BindRepeating(&Impl::Reload,weak_.GetWeakPtr()));
     root_=view.get();
@@ -115,7 +120,7 @@ class PortalLogin::Impl final : public content::WebContentsDelegate,
   bool IsOpen() const {return widget_ && contents_;}
   void Close() {
     if(closing_)return;
-    closing_=true;weak_.InvalidateWeakPtrs();Release();own_.Reset();root_=nullptr;
+    closing_=true;invalidation_={};weak_.InvalidateWeakPtrs();Release();own_.Reset();root_=nullptr;
     if(widget_)widget_->CloseNow();
     widget_.reset();delegate_.reset();context_.reset();closing_=false;
   }
@@ -128,12 +133,19 @@ class PortalLogin::Impl final : public content::WebContentsDelegate,
   }
   void RequestClose() {
     base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(FROM_HERE,
-      base::BindOnce([](base::WeakPtr<Impl> self){if(!self)return;auto done=self->recheck_;self->Close();done.Run();},weak_.GetWeakPtr()));
+      base::BindOnce([](base::WeakPtr<Impl> self){
+        if(!self)return;
+        const bool recheck=self->automatic_recheck_;
+        auto done=self->recheck_;
+        self->Close();
+        if(recheck)done.Run();
+      },weak_.GetWeakPtr()));
   }
   void Reload(){if(contents_)contents_->GetController().Reload(content::ReloadType::NORMAL,false);}
   void DidFinishNavigation(content::NavigationHandle* nav) override {
     if(nav->IsInPrimaryMainFrame() && nav->HasCommitted() && root_) {
-      root_->SetOrigin(nav->GetURL());recheck_.Run();
+      root_->SetOrigin(nav->GetURL());
+      if(automatic_recheck_)recheck_.Run();
     }
   }
   void CloseContents(content::WebContents*) override {RequestClose();}
@@ -164,7 +176,9 @@ class PortalLogin::Impl final : public content::WebContentsDelegate,
     else if(own_.IsObservingSource(widget)){Release();RequestClose();}
   }
   bool dark_,english_,closing_=false,parent_closed_=false;
+  bool automatic_recheck_=false;
   base::RepeatingClosure recheck_;
+  base::CallbackListSubscription invalidation_;
   std::unique_ptr<BrowserContext> context_;
   std::unique_ptr<views::WidgetDelegate> delegate_;
   std::unique_ptr<views::Widget> widget_;
@@ -177,7 +191,7 @@ class PortalLogin::Impl final : public content::WebContentsDelegate,
 PortalLogin::PortalLogin(views::Widget* parent,bool dark,bool english,base::RepeatingClosure recheck)
     :impl_(std::make_unique<Impl>(parent,dark,english,std::move(recheck))){}
 PortalLogin::~PortalLogin()=default;
-bool PortalLogin::Show(const GURL& url){return impl_->Show(url);}
+bool PortalLogin::Show(const GURL& url, PortalRoute& route){return impl_->Show(url,route);}
 void PortalLogin::Close(){impl_->Close();}
 bool PortalLogin::IsOpen() const {return impl_->IsOpen();}
 }  // namespace pen

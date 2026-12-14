@@ -82,6 +82,9 @@ class UpdateController final {
   const UpdateSnapshot& snapshot() const { return state_; }
   uint64_t generation() const { return generation_; }
   const char* CatalogRoot() const;
+  // Automatic work waits for the initial policy. Set before ConfigureDiagnostics
+  // and BrowserReady, then again whenever a preference changes.
+  void SetPrivacyPolicy(bool paused, bool auto_update, bool server_reports);
   void BrowserReady();
   void Check();
   void RefreshInstallCapability();
@@ -112,6 +115,13 @@ class UpdateController final {
   void ReadInstallCapability();
   void StartDownload(const GURL&, Install);
   void StartCheck(bool automatic);
+  bool AutomaticUpdates() const { return policy_set_ && !paused_ && auto_update_; }
+  bool AutomaticDiagnostics() const { return policy_set_ && !paused_ && !diagnostics_guest_; }
+  bool ServerReports() const { return AutomaticDiagnostics() && server_reports_; }
+  void ClearServerIssues();
+  void CancelCatalogRequests();
+  void CancelUpload();
+  void StartAutomaticDiagnostics();
   void ScheduleAutomaticCheck();
   void RootFetched(uint64_t, ServiceResponse);
   void NextRelease(uint64_t);
@@ -156,17 +166,29 @@ class UpdateController final {
   bool capability_pending_ = false;
   unsigned capability_retries_ = 0;
   bool ready_ = false;
+  bool policy_set_ = false;
+  bool paused_ = false;
+  bool auto_update_ = true;
+  bool server_reports_ = true;
+  bool automatic_check_ = false;
+  bool report_check_ = false;
+  std::shared_ptr<std::atomic<uint64_t>> report_generation_ =
+      std::make_shared<std::atomic<uint64_t>>(0);
   bool manual_pending_ = false;
   bool stopped_ = false;
   bool dismissed_ = false;
   bool upload_active_ = false;
   uint64_t upload_request_ = 0;
   bool upload_is_device_ = false;
+  bool upload_manual_ = false;
+  // One confirmed device submission, or an explicit retry (empty ID).
+  std::optional<std::string> manual_report_;
   bool diagnostics_configured_ = false;
   bool diagnostics_guest_ = false;
   bool diagnostics_automatic_started_ = false;
   bool diagnostics_refresh_pending_ = false;
   bool diagnostics_collecting_ = false;
+  bool collecting_automatic_ = false;
   base::RepeatingTimer diagnostics_timer_;
   DiagnosticsInputs diagnostics_inputs_;
   DiagnosticsStatus diagnostics_;

@@ -914,22 +914,26 @@ base::DictValue CollectDeviceDiagnostics(const DiagnosticsInputs& inputs) {
   }
   snapshot.Set("audio_nodes", std::move(audio));
   if (!inputs.log_directory.empty()) {
-    const auto previous = ReadPreviousRun(inputs.log_directory);
     base::ListValue app;
     auto append = [&](const std::string& text) {
       auto events = SanitizeDiagnosticsLog(text, DiagnosticsLogSource::kApp);
       for (auto& event : events) { if (app.size() < 128) app.Append(std::move(event)); }
     };
-    append(previous.app);
-    if (!inputs.previous_run_only) {
-      const auto current=run_log::Journal(inputs.log_directory.value()).Snapshot(64*1024);
-      append(current.empty()?ReadLogTail(inputs.log_directory.Append("chromium.log")):current);
-      append(ReadPreviousRun(inputs.log_directory, "browser.unreceipted-run.json").app);
-    }
+    run_log::Journal(inputs.log_directory.value()).WithEvidence(64*1024,
+        [&](const std::string& current, bool legacy) {
+      const auto previous = ReadPreviousRun(inputs.log_directory);
+      if (legacy) append(previous.app);
+      if (!inputs.previous_run_only) {
+        append(legacy && current.empty() ? ReadLogTail(inputs.log_directory.Append("chromium.log")) : current);
+        if (legacy) append(ReadPreviousRun(inputs.log_directory, "browser.unreceipted-run.json").app);
+      }
+      std::string weston;
+      if (legacy) weston = inputs.previous_run_only ? previous.weston :
+          ReadLogTail(inputs.log_directory.Append("weston.log"));
+      snapshot.Set("weston_events", SanitizeDiagnosticsLog(weston, DiagnosticsLogSource::kWeston));
+      if (auto exit = Parse(previous.receipt)) snapshot.Set("previous_exit", PreviousExit(*exit));
+    });
     snapshot.Set("app_events", std::move(app));
-    snapshot.Set("weston_events", SanitizeDiagnosticsLog(inputs.previous_run_only ? previous.weston :
-        ReadLogTail(inputs.log_directory.Append("weston.log")), DiagnosticsLogSource::kWeston));
-    if (auto exit = Parse(previous.receipt)) snapshot.Set("previous_exit", PreviousExit(*exit));
   }
   if (inputs.read_kernel_log && inputs.system_root == base::FilePath("/")) {
     std::string kernel(64 * 1024, '\0');
@@ -1003,7 +1007,7 @@ bool DiagnosticsQueue::Open(const base::FilePath& path) {
   if (!Exists(directory_.get(), kState) && !Save(EmptyState())) return false;
   base::DictValue state;
   DiagnosticsConsent consent;
-  if (!Load(base::Time::Now(), &state, &consent) || !RemoveDeviceRecords(&state, true)) return false;
+  if (!Load(base::Time::Now(), &state, &consent) || !RemoveRecords(&state, "device", true)) return false;
   return Save(state);
 }
 
@@ -1033,7 +1037,7 @@ bool DiagnosticsQueue::SetDeviceConsent(bool enabled, base::Time now) {
     if (enabled) WriteConsent(directory_.get(), false);
     return false;
   }
-  return RemoveDeviceRecords(&state, false) && Save(state);
+  return RemoveRecords(&state, "device", false) && Save(state);
 }
 
 bool DiagnosticsQueue::Revoke(base::Time now) { return SetDeviceConsent(false, now); }
@@ -1043,11 +1047,11 @@ bool DiagnosticsQueue::Save(const base::DictValue& state) {
   return !bytes.empty() && bytes.size() <= kStateLimit && AtomicWrite(directory_.get(), kState, bytes);
 }
 
-bool DiagnosticsQueue::RemoveDeviceRecords(base::DictValue* state, bool guest_only) {
+bool DiagnosticsQueue::RemoveRecords(base::DictValue* state, std::string_view kind, bool guest_only) {
   auto* records = state->FindList("records");
   for (size_t i = 0; i < records->size();) {
     const auto& r = (*records)[i].GetDict();
-    if (*r.FindString("kind") == "device" && (!guest_only || *r.FindBool("guest_ephemeral"))) {
+    if (*r.FindString("kind") == kind && (!guest_only || *r.FindBool("guest_ephemeral"))) {
       if (!Remove(directory_.get(), *r.FindString("event_id"))) return false;
       records->erase(records->begin() + static_cast<ptrdiff_t>(i));
     } else { ++i; }
@@ -1338,7 +1342,17 @@ bool DiagnosticsQueue::ClearGuestReports(base::Time now) {
   Lock guard(lock_.get());
   base::DictValue state;
   DiagnosticsConsent consent;
-  return guard && Load(now, &state, &consent) && RemoveDeviceRecords(&state, true) && Save(state);
+  return guard && Load(now, &state, &consent) && RemoveRecords(&state, "device", true) && Save(state);
+}
+
+bool DiagnosticsQueue::ClearServerIssues(base::Time now) {
+  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+  AssertIO();
+  Lock guard(lock_.get());
+  base::DictValue state;
+  DiagnosticsConsent consent;
+  return guard && Load(now, &state, &consent) &&
+      RemoveRecords(&state, "server_issue", false) && Save(state);
 }
 
 bool DiagnosticsQueue::ClearPending(base::Time now) {

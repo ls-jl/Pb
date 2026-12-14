@@ -44,8 +44,16 @@ void ProfileProxyConfig::AddObserver(net::ProxyConfigService::Observer* observer
 void ProfileProxyConfig::RemoveObserver(net::ProxyConfigService::Observer* observer) {
   observers_.RemoveObserver(observer);
 }
+void ProfileProxyConfig::PinPortalRoute(const net::ProxyConfigWithAnnotation& route) {
+  portal_route_ = std::make_unique<net::ProxyConfigWithAnnotation>(route);
+  Publish(*portal_route_, CONFIG_VALID);
+}
 net::ProxyConfigService::ConfigAvailability ProfileProxyConfig::GetLatestProxyConfig(
     net::ProxyConfigWithAnnotation* result) {
+  if (portal_route_) {
+    *result = *portal_route_;
+    return CONFIG_VALID;
+  }
   if (mode_ == "system") return system_->GetLatestProxyConfig(result);
   if (mode_ == "direct") {
     *result = net::ProxyConfigWithAnnotation::CreateDirect();
@@ -72,6 +80,7 @@ void ProfileProxyConfig::Bind(network::mojom::NetworkContextParams* params) {
   clients_.Add(std::move(client));
 }
 void ProfileProxyConfig::SetPreferences(const Preferences& preferences) {
+  if (portal_route_) return;
   const auto mode = Preference(preferences, "proxy_mode");
   const auto server = Preference(preferences, "proxy_server");
   if (mode == mode_ && server == server_) return;
@@ -91,7 +100,7 @@ void ProfileProxyConfig::Publish(const net::ProxyConfigWithAnnotation& config,
 }
 void ProfileProxyConfig::OnProxyConfigChanged(const net::ProxyConfigWithAnnotation& value,
     ConfigAvailability available) {
-  if (mode_ == "system") Publish(value, available);
+  if (!portal_route_ && mode_ == "system") Publish(value, available);
 }
 void ProfileProxyConfig::OnLazyPoll() { if (mode_ == "system") system_->OnLazyPoll(); }
 bool ProfileProxyConfig::UsesPolling() { return mode_ == "system" && system_->UsesPolling(); }

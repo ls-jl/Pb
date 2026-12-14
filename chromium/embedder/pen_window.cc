@@ -856,7 +856,6 @@ Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserS
         executable.DirName().DirName(), io_,
         base::BindRepeating(&Window::OnUpdateChanged, weak_factory_.GetWeakPtr()),
         static_cast<BrowserContext*>(context_.get())->proxy_config());
-    ConfigureDiagnostics();
   }
   RequestRendererPresentation();
   orientation_=std::make_unique<OrientationClient>(io_,
@@ -868,7 +867,8 @@ Window::Window(content::BrowserContext* context, const gfx::Size& size, BrowserS
             (window->keyboard_->IsLocalOpen() || window->keyboard_->IsSystemOpen()));
       },weak_factory_.GetWeakPtr()));
   portal_=std::make_unique<Portal>(base::BindRepeating(&Window::PortalChanged,weak_factory_.GetWeakPtr()));
-  portal_->SetEnabled(PreferenceEnabled(state_.profile.settings,"captive_portal_detection"));
+  ApplyNetworkPolicy();
+  ConfigureDiagnostics();
 }
 bool Window::ApplyOrientation(const pen_orientation_state& state) {
   if(closing_ || exiting_ || pending_restart_)return false;

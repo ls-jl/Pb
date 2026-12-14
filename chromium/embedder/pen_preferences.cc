@@ -41,6 +41,9 @@ constexpr Setting kSettings[] = {
   {"proxy_mode","system","system|direct|manual"},
   {"proxy_server","",nullptr},
   {"captive_portal_detection","1","0|1"},
+  {"captive_portal_proxy","off","off|proxy|bypass"},
+  {"pause_automatic_network","0","0|1"},{"automatic_announcements","1","0|1"},
+  {"automatic_updates","1","0|1"},{"report_update_issues","1","0|1"},
   {"ui_theme","light","light|dark"},{"toolbar_auto_hide","1","0|1"},
   {"toolbar_gesture_in_immersive","1","0|1"},{"gpu_acceleration","1","0|1"},
   {"page_tools_in_fullscreen","1","0|1"},
@@ -115,7 +118,9 @@ TabSiteModes::TabSiteModes() = default;
 TabSiteModes::~TabSiteModes() = default;
 
 void PreferenceEffects::Add(const std::string& key, bool global) {
-  if(!global && key=="captive_portal_detection"){portal=true;return;}
+  if(!global && (key=="captive_portal_detection" || key=="captive_portal_proxy")){portal=true;return;}
+  if(global && (key=="pause_automatic_network" || key=="automatic_announcements" ||
+                key=="automatic_updates" || key=="report_update_issues")) {portal=true;return;}
   if (!global && (key=="proxy_mode" || key=="proxy_server")) { proxy=true; return; }
   if(global && (key=="direct_browser" || key=="release_npu_memory" || key=="background_mode"))return;
   if (global && key=="audio_gain") { audio_gain=true; return; }

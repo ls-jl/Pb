@@ -143,7 +143,7 @@ struct Timer {
 struct Departure {bool busy()const{return false;}};
 struct Keyboard {bool open=false;bool IsLocalOpen()const{return open;}};
 struct FileChooserBoundary {unsigned cancellations=0;void Cancel(){++cancellations;}};
-struct PortalBoundary {bool enabled=true;void SetEnabled(bool value){enabled=value;}};
+struct PortalBoundary {bool enabled=true;void Suspend(){enabled=false;}void SetEnabled(bool value){enabled=value;}};
 struct Permissions {void RevokeAll(){}};
 struct ExtensionBoundary {
   bool suspended=false;std::function<void()> on_suspend;

@@ -70,6 +70,7 @@ struct Window {
   void Exit(int code) { exit_code=code;closing_=exiting_=true; }
   bool AcceptPanelReply(uint64_t) const;
   void ApplyPreferenceEffects(const PreferenceEffects&);
+  void ApplyNetworkPolicy(){portal_->SetEnabled(PreferenceEnabled(state_.profile.settings,"captive_portal_detection"));}
   void CancelRestart();
 };
 #include "preference_methods.inc"
