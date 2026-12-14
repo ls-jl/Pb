@@ -1,4 +1,17 @@
+# Copyright (c) 2026 ls-jl.
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
+# See LICENSE and LICENSES/Pb-Mali-Linking-Exception-1.0.txt.
+#
+# 本文件是 Pb 项目的一部分。
+# 可选择 GNU Affero 通用公共许可证第 3 版（仅此版本），
+# 或取得相关权利人的单独书面授权。单独授权仅限明确授予的范围。
+#
+# This file is part of Pb.
+# Choose GNU AGPL version 3 only, or separate written authorization
+# from the applicable rightsholder(s), limited to the rights expressly granted.
+#
+# 第三方材料仍适用其原有许可。
+# Third-party materials remain under their respective licenses.
 """Inventory tracked working-tree sources. Run with --write to refresh, --check to verify."""
 import argparse
 from collections import Counter
@@ -10,6 +23,10 @@ import re
 import subprocess
 import sys
 import zipfile
+if __package__:
+    from . import license_headers as headers
+else:
+    import license_headers as headers
 
 ROOT = Path(__file__).resolve().parents[1]
 INVENTORY = 'docs/licensing/copyright-scope.json'
@@ -205,6 +222,7 @@ EXACT = {
                      'docs/licensing/contributor-commissioning-20261214.json',
                      'docs/licensing/contributor-disposition-20261214.json',
                      'docs/licensing/capsule-origin-20261214.json',
+                     'docs/licensing/header-review.json',
                      'chromium/dependency-patches/mpp/reviewed.json',
                      'chromium/baseline.json', 'chromium/glibc229_sources.json',
                      'chromium/patches/upstream-manifest.json', 'src/assets/periodic/provenance.json',
@@ -267,8 +285,15 @@ def owner_grants():
     review = json.loads(local_file(PENCHAT).read_bytes())
     if review['pb_expression'] != DUAL:
         raise ValueError('Unexpected PenChat grant')
-    return {name: row['reviewed_sha256'] for name, row in review['files'].items()
-            if row['status'] == 'approved'}
+    pins = {}
+    for name, row in review['files'].items():
+        if row['status'] != 'approved':
+            continue
+        original = subprocess.check_output(['git','show', headers.BASE+':'+name], cwd=ROOT)
+        if headers.sha(original) != row['reviewed_sha256']:
+            raise ValueError('PenChat baseline differs: '+name)
+        pins[name] = headers.sha(headers.convert(name, original, 'pb-penchat-owner')[0])
+    return pins
 
 
 @lru_cache(maxsize=1)
@@ -279,6 +304,8 @@ def capsule_grants():
 
 def classify(path, data):
     """Resolve non-source and third-party boundaries before reading any project markers."""
+    if path.startswith('scripts/header-review/') and path.endswith('.json'):
+        return 'provenance'
     if path in EXACT:
         return EXACT[path]
     file = PurePosixPath(path)
@@ -321,6 +348,12 @@ def classify(path, data):
     if path.startswith(SDK):
         return sdk_group(path, data)
     head = data[:8192].decode('utf-8', errors='replace')
+    managed = headers.reviewed().get(path)
+    if managed and managed['group'] not in ('pb-penchat-owner', 'documentation'):
+        if hashlib.sha256(data).hexdigest() != managed['after']:
+            return 'unreviewed'
+        headers.check_file(path, managed, data)
+        return 'pb-relocated' if path in RELOCATED else 'pb-original'
     if file.suffix == '.md' or (path.startswith('docs/extension-source/') and file.suffix in ('.json', '.html')):
         return 'documentation'
     if path in ('.gitignore', '.gitattributes', 'package.json', 'package-lock.json', 'src/app.json',

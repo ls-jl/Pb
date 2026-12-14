@@ -1,4 +1,18 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 ls-jl.
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
+# See LICENSE and LICENSES/Pb-Mali-Linking-Exception-1.0.txt.
+#
+# 本文件是 Pb 项目的一部分。
+# 可选择 GNU Affero 通用公共许可证第 3 版（仅此版本），
+# 或取得相关权利人的单独书面授权。单独授权仅限明确授予的范围。
+#
+# This file is part of Pb.
+# Choose GNU AGPL version 3 only, or separate written authorization
+# from the applicable rightsholder(s), limited to the rights expressly granted.
+#
+# 第三方材料仍适用其原有许可。
+# Third-party materials remain under their respective licenses.
 """Exercise real route/resource checks with explicitly non-GRIT fixtures."""
 import copy
 import hashlib
@@ -68,7 +82,8 @@ class ProfileTests(unittest.TestCase):
                           'pen_keyboard_edge_contacts.h':'embedder/pen_keyboard_edge_contacts.h',
                           'pen_keyboard_edge_contacts.cc':'embedder/pen_keyboard_edge_contacts.cc',
                           'pen_keyboard_grapheme.h':'embedder/pen_keyboard_grapheme.h'}.items():
-            data = (root/path).read_bytes()
+            data = subprocess.check_output(['git','show',
+                'ddcb54e4a0d16efe886e5460f95aad4f564ec902:chromium/'+path],cwd=root)
             if name in ('pen-process-identity.h', 'pen-keyboard-region.h'):
                 # Reconstruct only the historical header; the current profile
                 # independently binds the exact bytes shipped today.
@@ -112,6 +127,15 @@ class ProfileTests(unittest.TestCase):
             if not name.startswith('pen_browser/'):
                 self.assertEqual(profile['source_files'][name],digest)
         current=inputs()
+        bilingual=json.loads((root/'licenses/engine-metadata-d309-bilingual.json').read_text())
+        self.assertEqual({k:v for k,v in profile.items() if k!='source_files'},
+                         {k:v for k,v in bilingual.items() if k!='source_files'})
+        reviewed=json.loads((root.parent/'docs/licensing/header-review.json').read_bytes())['files']
+        changes={v['before']:v['after'] for v in reviewed.values()}
+        self.assertEqual(bilingual['source_files'],{
+            k:changes.get(v,v) if k.startswith('pen_browser/') else v
+            for k,v in profile['source_files'].items()})
+        profile=bilingual
         owned={name:digest for name,digest in profile['source_files'].items() if name.startswith('pen_browser/')}
         self.assertTrue(set(previous['source_files']) <= set(profile['source_files']))
         self.assertTrue({n for n in current if n.startswith('pen_browser/pen_window')} <= owned.keys())

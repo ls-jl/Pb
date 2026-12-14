@@ -1,0 +1,212 @@
+{
+  "kind": "pen-engine-license-profile-v1",
+  "source_revision": "d3091a1912a6669eb7bf4afac17352c9c314b04d",
+  "subrepositories": {
+    "third_party/catapult": "2852bb7e91e4995502ffb72b7ed21412ee157914",
+    "third_party/perfetto": "9ede949f025303868fa0c42418f122ac47312539"
+  },
+  "source_files": {
+    "chrome/renderer/resources/BUILD.gn": "5a235dcaa106f78a55fdf64bb02400e73440904f752a6e8efd6847414abbddc0",
+    "chrome/renderer/resources/extensions/action_custom_bindings.js": "e5e62443cf72da251f3f78384d77dc6aedcb706c03725c22add3223ad2d0bdbe",
+    "chrome/renderer/resources/extensions/BUILD.gn": "12dbf0f1ccd1635c49333c2650d971729eb37737bf13a78e01bff36715123731",
+    "content/browser/tracing/BUILD.gn": "43cb0723fc8c42fe59cb41f6d7a395e0d40118b81f114ba53a5fa4ea8be9f27f",
+    "content/BUILD.gn": "65150aadd5dda0fa154e9db8ef4d90eb2ba7c231b6c116fcd27df85c9745858a",
+    "content/content_resources.grd": "1eac3085ccf1d60335b833ea28f4410396350cb274e3bc2d5f6ebbf8dc2b867c",
+    "DEPS": "a2aa8fc2d3873fd2a31eb3e764216cd6f292b0a6067e2b5e2cc60bbbb38bc8a2",
+    "extensions/browser/api/BUILD.gn": "c707591a8405e9cdc14282d57ccdaad99abd091988a606bc2bcd32fb460acfed",
+    "extensions/extensions_resources.grd": "f659888008358e278f4736c7fdfc119a94b787a91c19dfa03b959c422060d39a",
+    "extensions/renderer/resources/extensions_renderer_resources.grd": "1b89428b3ed62c07de2d7f3f9343267c7b8f66cb87d442c433d63535a7c8ff2d",
+    "LICENSE": "368cca1106be99d39ecd32a38d8305585d802a475effb66380b91ffc9bcf709b",
+    "mojo/public/js/mojo_bindings_resources.grd": "dd253694d7e593d1e139cf6b4da4279573a79c3b7e6d03bcfa7409a4393fc93e",
+    "pen_browser/BUILD.gn": "30dc6dc8d544f0e7e2efc53ed21c7b53ce5392e1434152b6bb92def63f8a78eb",
+    "pen_browser/pen-keyboard-region.h": "9f017d54ec62780edd2c09f6c6c6eccf263b4ad9e823df4ba1ac7c21396dc06b",
+    "pen_browser/pen_keyboard_edge_contacts.h": "ff1c596401cba6d66f59c327e8941d0c019091f69f6013c4b1024c6ee2ee5591",
+    "pen_browser/pen_keyboard_edge_contacts.cc": "1ff18042d82c7462f881d55a320c45f9cd5a3fef4aaeafb3890f621072394ef0",
+    "third_party/catapult/LICENSE": "f0df289ba9d03d857ad1c2f5918861376b1510b71588ffc60eff5c7a7bfedb09",
+    "third_party/catapult/tracing/BUILD.gn": "abc894beb965d4ad1ebbbdb29a07589d5ca5f4df1422a66abe82b683c53b804c",
+    "third_party/crashpad/crashpad/third_party/lss/BUILD.gn": "280bcc1d292ee649dbaa2d365ebd795b0cef3bc09965f657dec3abf313186de1",
+    "third_party/crashpad/crashpad/third_party/lss/lss.h": "6d68aefb295d33bf8397f7382e814f3d12a579619416f4a212ce175c6d0f6b82",
+    "third_party/crashpad/crashpad/third_party/lss/README.crashpad": "f302678b702c83ec32e295521efa6eeec76d9e0e0f56b1d80cd47c7edc761ab4",
+    "third_party/crashpad/crashpad/third_party/zlib/BUILD.gn": "1e5881016a672a81c421b0b9cd59d761b94fe4d33a25e06fe93c908ae33021bb",
+    "third_party/crashpad/crashpad/third_party/zlib/README.crashpad": "83b448e4e556954cd10ea580d6cc03cec62a0d479210aa3a721756647b42a0bc",
+    "third_party/lss/LICENSE": "63cc54f1d849448b225e71026acd6393390b09418cfad899b9dd453177f35c49",
+    "third_party/perfetto/LICENSE": "9a682a56cffc9524dfa9b0b1c0dca9cb81a19e96d5bd0793aaf02c08a95ee7ca",
+    "third_party/perfetto/protos/third_party/android/android_extensions.proto": "044713422221fd06082530ae6d4b4894922b980cdb6e0e17ffc8d5848390b17b",
+    "third_party/perfetto/protos/third_party/android/frameworks/base/proto/tracing/frameworks_base_interned_data.proto": "23c24c51139b1fae83601ec8ad38afc38397a0845fb693a95256493ee91940d0",
+    "third_party/perfetto/protos/third_party/android/frameworks/base/proto/tracing/frameworks_base_trace_packet.proto": "d568e68b0fa87def6c4a71ff4cdfffafafcfb5737d7a559957efa04789327763",
+    "third_party/perfetto/protos/third_party/android/frameworks/base/proto/tracing/frameworks_base_track_event.proto": "80aa97837fa064245503d9f5f93fb1ac7e338e5c0d82e65a152f090076f9b1a0",
+    "third_party/perfetto/protos/third_party/android/frameworks/native/tracing/frameworks_native_track_event.proto": "a85dae0bf66def43ef9d2c1407ae2606bfda14cd2abd4729673f1f421dbb24c9",
+    "third_party/perfetto/protos/third_party/chromium/chrome_enums.proto": "e4c78c1a7501d50da6ca9ff8e222e91d028ee76cfdc46089fba11de1c205acb6",
+    "third_party/perfetto/protos/third_party/chromium/chrome_track_event_import_wrapper.proto": "2d25cf1be2ef1cab9cb84657c6727b6d1641893403141c806e2c6ad7a6852a02",
+    "third_party/perfetto/protos/third_party/chromium/chrome_track_event.proto": "2bed13490b0be7a710c253367e04f0114a82610c70b27afc71e9317c300ad0cb",
+    "third_party/perfetto/protos/third_party/chromium/optimization_guide/actions_data.proto": "0e7876b0bdd0fe3be94bbe2387909d2f3bb29baa20bc63ec68213394627f999a",
+    "third_party/perfetto/protos/third_party/chromium/optimization_guide/common_quality_data.proto": "ecdf32de1d9da8867feec818404bdf8f10b2c3caa35bbba666e18e250f3c6ff7",
+    "third_party/perfetto/protos/third_party/pprof/profile.proto": "fd99643f910748ebb528afbc270e1a49c4a15daa1d4f7dfabbe680c112d3d63a",
+    "third_party/rust/temporal_capi/BUILD.gn": "03c97ff7cf4e0bde4b4868ada772ca5355b71dd2edf0ef32e721e5b2afaea5a8",
+    "third_party/rust/temporal_capi/v0_2/README.chromium": "86e1331626abff2a26ca1b7d9a283b46a0f9a570c5e7df153ab98a836a3b9730",
+    "third_party/zlib/LICENSE": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2",
+    "third_party/zlib/README.chromium": "18f3b809738eb94ac818546ca8a67563691697aecaa77f052610264dee8ba5b7",
+    "tools/grit/grit/format/data_pack.py": "ad0ecd576e127b5a07d0ee49741aa1c4d4050c246e7c12b6a00f05f73aa2f914",
+    "tools/licenses/licenses.py": "58bc26357ddf8036b81ac1224075325d76d44c599910563c41670e44560eea68",
+    "pen_browser/pen_keyboard_grapheme.h": "8333ab3f7f731d061400ec1693549a9b274f601edc32366a3f522476dc959f09",
+    "pen_browser/pen_centered_ime.mojom": "2c2c5e0fd3669d77f859754091d05b164da0104e30f7031655c19d7e09cc981f",
+    "third_party/blink/public/web/web_pen_internal_page.h": "4f585b9293a12f0070edacc5924e91bdc8a7c9562a39a72bd22053b155279f6e",
+    "pen_browser/pen-process-identity.h": "0f5e68d4b4842d67b2c3a435298042566e9adf4c508bfdc9d438944981cb81ab",
+    "pen_browser/pen_process_resources.h": "f70fe0faed95c2dcfd9363d2c413fe2c1f1e9fc3b36b4821e39691f444e3ec46",
+    "pen_browser/pen_proxy_config.h": "281abfaf90e6d5a7e3a907d6afb1a2fb8a0877143e0e083b5c9c3bd16158e381",
+    "pen_browser/pen_proxy_config.cc": "ed1be4e5123700235c475409520133b76d34f0973081bbcb2c92c1c8ce97e661",
+    "pen_browser/pen_proxy_endpoint.h": "fb3848b14d1a467d188986c57bc15c2c83f4399db74c9de8085d2598220759f7",
+    "pen_browser/pen_keyboard_performance.h": "d5b23f33732e087d5819fdd877a62c09fe9c00ec323df32063c913a238046a2a",
+    "pen_browser/pen_internal_scheme.h": "df19a37d5034cbd97d803d84c4267f8dd83ad92f6398e8c2b63a78ec1a18de5f",
+    "pen_browser/build_dino_resources.py": "8f6e1d2ddba5cbee1ba9f3765d6dab41c348ca1799bdff2234383fa7a6e8a205",
+    "components/neterror/resources/dino_game/offline.ts": "efadbd237a7012ac8d6715e84a3612f3f0e6f9f7f20f20182fdf52481d331c2b",
+    "components/captive_portal/core/captive_portal_detector.cc": "80502006f5597baeb00e43e7b6df2331dbd86ef46f36440c087d10c67462c011",
+    "pen_browser/pen_announcement_model.h": "79a618dd4cdf0efaa17fb3fcbc64f1214216cb29085e2f9a4a2293428ec4b6c4",
+    "pen_browser/pen_announcement_model.cc": "e44523abdcb27acf9f8c00530ff1254269632ba8aeb00e888c0def3044df5403",
+    "pen_browser/pen_announcement_feed.cc": "a2d81d6a947f24980eb6afa8edbbff8d557866a5d7a2c871b42ded4774c8e7c9",
+    "pen_browser/pen_announcements.h": "ae65513ae51ac6fbfabbb6dade396959b53178bf4965e7d923c3d108d22ecb0b",
+    "pen_browser/pen_announcements.cc": "7faefa45d475ba91b5394b2ae8275f0d956379143a9ed7e9ff06d28bb595d99d",
+    "pen_browser/pen_window_announcements.cc": "e1d69eee5554c85f4c83ce5b48f167c7be3fb1ce318ec3d6ca5c014ca37fe0ae",
+    "pen_browser/pen_keyboard_edit.cc": "27aa999d1c1cf4cdbeb9ce0f8c4a3f07c01a958693d07456a8662d3bc7f98128",
+    "pen_browser/pen_window.cc": "69a331397d24cbaae0863cc381df27e0e6a2d4649429a7a96d866ad07b16a867",
+    "pen_browser/pen_window.h": "b84281567886fb030cc684152fed87bd82b1965cac3ae2e4b577e62ba427f987",
+    "pen_browser/pen_window_downloads.cc": "602cf50e0c626c164b7e963555f9540c88e885fdf550da8550317d8a5206dbcc",
+    "pen_browser/pen_window_extension_tabs.cc": "e02d7d83ef9ce589865d0fe66877bf7faa1449dbe04d4e3c43a71f60ba02417f",
+    "pen_browser/pen_window_extensions.cc": "803e99c68bddd3d194a8d62ba1cbbb622744935d71ce78aa1e26e85c6fb058ea",
+    "pen_browser/pen_window_gestures.cc": "97b05d5a27472a85217c205fc194705627d90b305e2061372b4576d615d16d38",
+    "pen_browser/pen_window_internal.cc": "04bab25809a8e838e3071aa2ac2a48536521b1f6fe646220673049d815abb86c",
+    "pen_browser/pen_window_menus.cc": "8e716bc9867d3ebcda109a8c68b7d21a4d226d21b5a88060a3ebd15d97d33553",
+    "pen_browser/pen_window_page_tools.cc": "37c1c26fbf07999f30b70c58438e791fb19ffd6b61c527b175329a8124f16350",
+    "pen_browser/pen_window_renderer.cc": "47f828feda129ad3cbc5f60c53f61c1787f9b952a4f035b3035cf3a4fc1bf1b4",
+    "pen_browser/pen_window_session.cc": "6f75272ba39d11aaa2c691c2c1871232ad5014a5c8522e67676f96b3f7d5ef86",
+    "pen_browser/pen_window_store.cc": "dd771adf1999585f38d6b0fd84083349547e1789a88558fdee9c5d197fa7b869",
+    "pen_browser/pen_window_tabs.cc": "a7b00ec6899969724163b07f29d27ad772e0eadd70ecb1df16dba7a688acb35e",
+    "pen_browser/pen_window_toolbar.cc": "e76f76faca52b9d21adf8430d3e6bd0b1e482643e165b0873a43f19ca34a0fc9",
+    "pen_browser/pen_window_update.cc": "279c8e85a13c7a1a10584820e42c2efcef1aa038bc648cb71ffb9ce9154526b9",
+    "pen_browser/pen_window_update_install.cc": "ff39f454a0320433c447a4766940da74ca700363dc57487515bbf0a3b600cd53",
+    "pen_browser/pen_internal_history.cc": "04206b97b89443554295349bc0c456137595fb55f6881965007e52fc3275a350",
+    "pen_browser/pen_internal_history.h": "19961e530795ea5c2d901ed446a78c8f113e52bda62b15367cabcf9af3c99979",
+    "pen_browser/pen_internal_page.cc": "5c0425932ab5181864142bd514fbaf01b5424e5bd7fdbb524d869abbc016493b",
+    "pen_browser/pen_strings.cc": "78a544e1df3670236266e0bae93e5802c67052782e6ce3068a040f59ab4e5cc6",
+    "pen_browser/pen_ui_model.h": "03c385e71960575521c353081da8336eae5805a0973396f305a0cfd51db7aaca",
+    "pen_browser/pen_capsule.h": "8b0b111c86831b56c731964a2a10835a1a5f1ebad3ef5f0b7848356dc383342c"
+  },
+  "resolutions": {
+    "third_party/catapult": {
+      "reason": "GN builds trace assets, but verified production repack excludes both tracing resource IDs and payloads.",
+      "metadata": {
+        "Name": "Catapult build-time trace assets",
+        "URL": "https://chromium.googlesource.com/catapult/",
+        "License": "BSD-3-Clause",
+        "License File": [
+          "//third_party/catapult/LICENSE"
+        ],
+        "Shipped": "no"
+      }
+    },
+    "third_party/crashpad/crashpad/third_party/lss": {
+      "reason": "Actual lss target defines CRASHPAD_LSS_SOURCE_EXTERNAL; the shim includes Chromium lss, not the absent standalone checkout.",
+      "metadata": {
+        "Name": "linux-syscall-support",
+        "URL": "https://chromium.googlesource.com/linux-syscall-support/",
+        "License": "BSD-3-Clause",
+        "License File": [
+          "//third_party/lss/LICENSE"
+        ],
+        "Shipped": "yes"
+      }
+    },
+    "third_party/crashpad/crashpad/third_party/zlib": {
+      "reason": "Actual target is a group whose sole dependency is Chromium zlib, not the absent standalone source.",
+      "metadata": {
+        "Name": "zlib",
+        "URL": "https://zlib.net/",
+        "License": "Zlib",
+        "License File": [
+          "//third_party/zlib/LICENSE"
+        ],
+        "Shipped": "yes"
+      }
+    },
+    "third_party/perfetto/protos/third_party/android": {
+      "reason": "Preserve the exact original protocol files/copyright headers together with their corresponding full license; do not assign one license to all proto groups.",
+      "metadata": {
+        "Name": "Android trace protocol definitions",
+        "URL": "https://github.com/google/perfetto/",
+        "License": "Apache-2.0",
+        "License File": [
+          "//third_party/perfetto/LICENSE",
+          "//third_party/perfetto/protos/third_party/android/android_extensions.proto",
+          "//third_party/perfetto/protos/third_party/android/frameworks/base/proto/tracing/frameworks_base_interned_data.proto",
+          "//third_party/perfetto/protos/third_party/android/frameworks/base/proto/tracing/frameworks_base_trace_packet.proto",
+          "//third_party/perfetto/protos/third_party/android/frameworks/base/proto/tracing/frameworks_base_track_event.proto",
+          "//third_party/perfetto/protos/third_party/android/frameworks/native/tracing/frameworks_native_track_event.proto"
+        ],
+        "Shipped": "yes"
+      }
+    },
+    "third_party/perfetto/protos/third_party/chromium": {
+      "reason": "Preserve the exact original protocol files/copyright headers together with their corresponding full license; do not assign one license to all proto groups.",
+      "metadata": {
+        "Name": "Chromium trace protocol definitions",
+        "URL": "https://github.com/google/perfetto/",
+        "License": "BSD-3-Clause",
+        "License File": [
+          "//LICENSE",
+          "//third_party/perfetto/protos/third_party/chromium/chrome_enums.proto",
+          "//third_party/perfetto/protos/third_party/chromium/chrome_track_event.proto",
+          "//third_party/perfetto/protos/third_party/chromium/chrome_track_event_import_wrapper.proto",
+          "//third_party/perfetto/protos/third_party/chromium/optimization_guide/actions_data.proto",
+          "//third_party/perfetto/protos/third_party/chromium/optimization_guide/common_quality_data.proto"
+        ],
+        "Shipped": "yes"
+      }
+    },
+    "third_party/perfetto/protos/third_party/pprof": {
+      "reason": "Preserve the exact original protocol files/copyright headers together with their corresponding full license; do not assign one license to all proto groups.",
+      "metadata": {
+        "Name": "Android pprof protocol definitions",
+        "URL": "https://github.com/google/perfetto/",
+        "License": "Apache-2.0",
+        "License File": [
+          "//third_party/perfetto/LICENSE",
+          "//third_party/perfetto/protos/third_party/pprof/profile.proto"
+        ],
+        "Shipped": "yes"
+      }
+    },
+    "third_party/rust": {
+      "reason": "Unversioned GN bucket contains a source-free routing group; the actual versioned temporal_capi crate is separately discovered and required.",
+      "metadata": {
+        "Name": "Chromium temporal_capi build routing",
+        "URL": "https://chromium.googlesource.com/chromium/src/",
+        "License": "BSD-3-Clause",
+        "License File": [
+          "//LICENSE",
+          "//third_party/rust/temporal_capi/BUILD.gn"
+        ],
+        "Shipped": "no"
+      }
+    }
+  },
+  "required_counterparts": {
+    "license_files": [
+      "third_party/lss/LICENSE",
+      "third_party/zlib/LICENSE"
+    ],
+    "component_directories": [
+      "third_party/rust/temporal_capi/v0_2"
+    ]
+  },
+  "resource_scope": {
+    "excluded_pack": "out/dictpen-arm64/gen/content/browser/tracing/tracing_resources.pak",
+    "excluded_sha256": "95ae64abe64cb503ea9b65d8f779f7603736e56ab3cf3010125b7275853e3ece",
+    "excluded_ids": [
+      41430,
+      41431
+    ],
+    "shipping_paks": {
+      "pen_browser.pak": "76ae243cf5197677e718b90b8dda84ea6c2263813c349eb8569625860ae2bcca"
+    }
+  }
+}

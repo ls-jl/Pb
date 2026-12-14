@@ -1,0 +1,186 @@
+# Copyright (c) 2026 ls-jl.
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
+# See LICENSE and LICENSES/Pb-Mali-Linking-Exception-1.0.txt.
+#
+# 本文件是 Pb 项目的一部分。
+# 可选择 GNU Affero 通用公共许可证第 3 版（仅此版本），
+# 或取得相关权利人的单独书面授权。单独授权仅限明确授予的范围。
+#
+# This file is part of Pb.
+# Choose GNU AGPL version 3 only, or separate written authorization
+# from the applicable rightsholder(s), limited to the rights expressly granted.
+#
+# 第三方材料仍适用其原有许可。
+# Third-party materials remain under their respective licenses.
+"""Apply Pb notices only to reviewed inputs. Never infer a grant from a directory."""
+import argparse
+import collections
+from functools import lru_cache
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+BASE = 'ddcb54e4a0d16efe886e5460f95aad4f564ec902'
+INDEX = ROOT/'docs/licensing/header-review.json'
+DUAL = 'AGPL-3.0-only OR LicenseRef-Pb-Alternative'
+SPDX = 'SPDX-License-Identifier: ' + DUAL
+AUTHOR = 'Copyright (c) 2026 ls-jl.'
+EXCEPTION = 'LICENSES/Pb-Mali-Linking-Exception-1.0.txt'
+LANG = {
+    '//': {'.c','.h','.cpp','.cc','.js','.mjs','.cjs','.inc','.rs','.mojom'},
+    '#': {'.py','.sh','.gn','.gni','.cmake','.bash'},
+    'html': {'.md','.html','.vue'},
+    'block': {'.css','.less'},
+}
+ELIGIBLE = {'pb-original','pb-relocated','pb-penchat-owner','documentation',
+            'pb-tests-unreviewed','pb-tools-unreviewed','pb-candidate-unreviewed','pb-research-unreviewed'}
+
+
+@lru_cache(maxsize=1)
+def reviewed():
+    return json.loads(INDEX.read_bytes())['files']
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def style(name):
+    path = Path(name)
+    if path.name in ('Makefile','CMakeLists.txt'):
+        return '#'
+    return next((kind for kind, suffixes in LANG.items() if path.suffix in suffixes), None)
+
+
+def header(name, mixed=False, credit=AUTHOR):
+    kind = style(name)
+    if kind is None:
+        raise ValueError('Cannot comment: '+name)
+    lines = [credit, SPDX, 'See LICENSE and '+EXCEPTION+'.', '',
+             '以下双授权仅适用于 ls-jl 的 Pb 原创贡献。' if mixed else '本文件是 Pb 项目的一部分。',
+             '可选择 GNU Affero 通用公共许可证第 3 版（仅此版本），',
+             '或取得相关权利人的单独书面授权。单独授权仅限明确授予的范围。', '',
+             'Only original Pb contributions by ls-jl are covered below.' if mixed else 'This file is part of Pb.',
+             'Choose GNU AGPL version 3 only, or separate written authorization',
+             'from the applicable rightsholder(s), limited to the rights expressly granted.',
+             '', '第三方材料仍适用其原有许可。',
+             'Third-party materials remain under their respective licenses.']
+    if kind == 'html':
+        return '<!--\n'+'\n'.join(lines)+'\n-->\n'
+    if kind == 'block':
+        return '/*\n'+'\n'.join(lines)+'\n*/\n'
+    return ''.join(kind+(' '+s if s else '')+'\n' for s in lines)
+
+
+def split_prefix(name, text):
+    prefix = ''
+    if text.startswith('\ufeff'):
+        prefix, text = text[:1], text[1:]
+    if text.startswith('#!'):
+        line, sep, text = text.partition('\n')
+        if not sep:raise ValueError('Missing shebang terminator: '+name)
+        prefix += line+sep
+    if name.endswith('.py'):
+        match = re.match(r'(?:#[^\n]*\n)?#[^\n]*?coding[:=][ \t]*([-\w.]+)[^\n]*\n',text)
+        if match:
+            if match[1].lower() not in ('utf-8','utf8'):raise ValueError('Encoding: '+name)
+            prefix += match[0]; text=text[match.end():]
+    if style(name)=='html':
+        for pattern in (r'<\?xml[^>]*\?>[ \t]*\n?', r'<!doctype[^>]*>[ \t]*\n?',
+                        r'---\n.*?\n---\n'):
+            match=re.match(pattern,text,re.S|re.I)
+            if match:
+                prefix+=match[0];text=text[match.end():]
+    return prefix,text
+
+
+def convert(name, raw, group):
+    if group not in ELIGIBLE or b'\0' in raw:raise ValueError('Ineligible: '+name)
+    if name.startswith('extensions/') or any(part in ('..','vendor','third_party','iot-miniapp-sdk') for part in Path(name).parts):
+        raise ValueError('Excluded dependency: '+name)
+    newline = '\r\n' if b'\r\n' in raw else '\n'
+    if newline=='\r\n' and b'\n' in raw.replace(b'\r\n',b''):raise ValueError('Mixed newlines: '+name)
+    prefix, text = split_prefix(name,raw.decode('utf-8').replace(newline,'\n'))
+    mixed=group=='pb-penchat-owner'
+    credit = AUTHOR
+    if mixed and text.startswith(('// Copyright 2026 ls-jl and PenChat contributors\n',
+                                  '# Copyright 2026 ls-jl and PenChat contributors\n')):
+        credit='Copyright 2026 ls-jl and PenChat contributors'
+    block=header(name,mixed,credit)
+    if text.startswith(block):
+        body=text[len(block):]
+    else:
+        body=text
+        if group in ('pb-original','pb-penchat-owner','pb-relocated'):
+            # Only the known Pb marker is replaced. Keep the interior of multi-line C comments.
+            if body.startswith(('// '+credit+'\n','# '+credit+'\n')):
+                body=body.split('\n',1)[1]
+            pattern=r'(?m)^(?://|#|/\*) (?:Copyright \(c\) 2026 ls-jl\. )?'+re.escape(SPDX)+r'(?: \*/)?\n'
+            match=re.search(pattern,body[:300])
+            if match:
+                rest='/*\n' if match[0].startswith('/*') and '*/' not in match[0] else ''
+                body=body[:match.start()]+rest+body[match.end():]
+            elif group!='pb-relocated':
+                raise ValueError('Expected existing Pb notice: '+name)
+            for marker in ('// See LICENSE and '+EXCEPTION+'.\n',
+                           '/* AGPL section 7, Covered Pb Code only: '+EXCEPTION+' */\n',
+                           '// AGPL section 7, Covered Pb Code only: '+EXCEPTION+'\n'):
+                body=body.removeprefix(marker)
+        elif re.search(r'(?im)^\s*(?://|#|/\*|<!--|\*)\s*(?:SPDX-License-Identifier:|Copyright\b|Licensed under\b)',body[:1024]):
+            raise ValueError('Separate review for existing credits: '+name)
+    if re.search(r'(?m)^(?://|#|/\*|\*)\s*SPDX-License-Identifier:',body[:1024]):
+        raise ValueError('Duplicate/other license: '+name)
+    encode=lambda s:s.replace('\n',newline).encode('utf-8')
+    return encode(prefix+block+body),sha(encode(prefix+body))
+
+
+def check_file(name, row, raw):
+    if sha(raw) not in (row['before'],row['after']):
+        raise ValueError('Unreviewed content: '+name)
+    new,body=convert(name,raw,row['group'])
+    if body!=row['body'] or sha(new)!=row['after']:
+        raise ValueError('Body or header mismatch: '+name)
+    return new
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    mode=parser.add_mutually_exclusive_group(required=True)
+    for action in ('audit','check','write'):mode.add_argument('--'+action,action='store_true')
+    args=parser.parse_args()
+    record=json.loads(INDEX.read_bytes())
+    if record['base']!=BASE or record['files'].keys() & record['excluded'].keys():
+        raise ValueError('Invalid header review scope')
+    paths=set(subprocess.check_output(['git','ls-files','-z'],cwd=ROOT).decode().split('\0'))-{''}
+    pending=[];errors=[]
+    for name,row in record['files'].items():
+        p=ROOT/name
+        if name not in paths or p.resolve()!=p or not p.is_file() or p.stat().st_nlink!=1:
+            errors.append('Missing, linked or untracked: '+name);continue
+        raw=p.read_bytes()
+        try:new=check_file(name,row,raw)
+        except ValueError as exc:errors.append(str(exc));continue
+        if new!=raw:pending.append((p,raw,new))
+    unknown=sorted(n for n in paths-set(record['files'])-set(record['excluded']) if style(n))
+    for name,reason in record['excluded'].items():
+        if reason.startswith('hold:') and name in paths:
+            if sha((ROOT/name).read_bytes())!=record['held_sha256'][name]:
+                errors.append('Changed pending input needs review: '+name)
+    if args.write and not errors and not unknown:
+        for p,raw,new in pending:
+            if p.read_bytes()!=raw:raise ValueError('Changed during review: '+str(p))
+            p.write_bytes(new)
+    print(json.dumps(dict(approved=len(record['files']),excluded=len(record['excluded']),
+          pending=[str(p.relative_to(ROOT)) for p,_,_ in pending] if args.audit or args.check else len(pending),unreviewed=unknown,
+          errors=errors,groups=dict(collections.Counter(r['group'] for r in record['files'].values())),
+          exclusions=record['excluded'] if args.audit else None),ensure_ascii=False,indent=2))
+    return int(bool(errors or unknown or (args.check and pending)))
+
+
+if __name__=='__main__':
+    sys.exit(main())
