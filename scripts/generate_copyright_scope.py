@@ -89,6 +89,10 @@ def group(scope, *evidence):
 
 # These are routing decisions, not SPDX expressions for entire directories.
 GROUPS = {
+    'pb-scope-mapped': group('Only the Pb contribution identified in the separate scope map. '
+                             'No whole-file grant.', 'docs/licensing/project-scope.json', 'LICENSE'),
+    'preserved-input': group('Original bytes and applicable terms retained. No new grant inferred.',
+                             'docs/licensing/project-scope.json', THIRD),
     'pb-contributions-only': group('Only identified Pb additions. No whole-file grant over templates or test inputs.',
                                   'docs/licensing/legacy-review.json', 'LICENSE'),
     'pb-original': group('Existing Pb dual SPDX header in project code; eligible original portions only.',
@@ -233,6 +237,7 @@ EXACT = {
                      'docs/licensing/capsule-origin-20261214.json',
                      'docs/licensing/header-review.json',
                      'docs/licensing/legacy-review.json', 'docs/licensing/historical-prose.json',
+                     'docs/licensing/project-scope.json',
                      'docs/licensing/native-bsd-review.json',
                      'docs/licensing/bsd-followup.json',
                      'docs/licensing/bsd-snapshots.json',
@@ -364,6 +369,13 @@ def classify(path, data):
 
     if path.startswith(SDK):
         return sdk_group(path, data)
+    item = headers.supplemental_review()['files'].get(path)
+    if item and item['decision'] in ('map','sidecar','preserve'):
+        if hashlib.sha256(data).hexdigest() != item['before']:
+            return 'unreviewed'
+        if item['group'] in ('documentation','pb-bsd-review'):
+            return item['group']
+        return 'preserved-input' if item['decision']=='preserve' else 'pb-scope-mapped'
     head = data[:8192].decode('utf-8', errors='replace')
     managed = headers.reviewed().get(path)
     if managed and managed['group'] not in ('pb-penchat-owner', 'documentation'):
@@ -521,6 +533,11 @@ def inventory():
                 files.get(name) != dict(group=review['group'], sha256=review['before'])):
             raise ValueError('Recheck retained BSD source: '+name)
         files[name]['retention_reason'] = review['reason']
+    for name, review in headers.supplemental_review()['files'].items():
+        if files.get(name,{}).get('sha256') != review.get('after',review['before']):
+            raise ValueError('Recheck supplemental scope: '+name)
+        files[name]['project_scope'] = review['scope']
+        files[name]['project_decision'] = review['decision']
     for name, review in headers.scoped_review().items():
         if files.get(name) != dict(group='pb-contributions-only', sha256=review['after']):
             raise ValueError('Recheck scoped Chromium additions: '+name)
@@ -565,6 +582,9 @@ def inventory():
         'docs/licensing/bsd-closeout.json': ('pb-original', 'pb-contributions-only'),
         'docs/licensing/bsd-closeout.md': ('pb-original', 'pb-contributions-only',
                                            'chromium-bsd-interface', 'chromium-bsd-preserved'),
+        'docs/licensing/project-scope.json': ('pb-original','pb-contributions-only','pb-bsd-review','documentation'),
+        'docs/licensing/project-scope.md': ('pb-original','pb-contributions-only','pb-bsd-review',
+                                           'documentation','pb-scope-mapped','preserved-input'),
         BSD_SURVEY: BSD_GROUPS,
         'docs/licensing/third-party-components.json': ('vendor-notices',),
     }.items():

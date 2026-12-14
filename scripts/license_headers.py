@@ -41,6 +41,11 @@ ELIGIBLE = {'pb-original','pb-relocated','pb-penchat-owner','documentation',
 
 
 @lru_cache(maxsize=1)
+def supplemental_review():
+    return json.loads((ROOT/'docs/licensing/project-scope.json').read_bytes())
+
+
+@lru_cache(maxsize=1)
 def reviewed():
     return json.loads(INDEX.read_bytes())['files']
 
@@ -160,6 +165,11 @@ def contribution_header(name):
         'Framework templates, third-party material and test inputs retain their own terms.',
         'See LICENSE and '+EXCEPTION+'.',
     ]
+    record = supplemental_review()
+    item = record['files'].get(name)
+    if item and item['decision'] == 'part':
+        scope = record['scopes'][item['scope']]
+        lines[1:1] = [scope['zh'],scope['en']]
     if style(name)=='html':
         return '<!--\n'+'\n'.join(lines)+'\n-->\n'
     if style(name) not in ('#','//'):
@@ -274,13 +284,38 @@ def check_file(name, row, raw):
 
 def review_errors(record):
     errors=[]
+    supplemental = supplemental_review()
+    decisions = supplemental['files']
+    holds = set()
     for table in sorted((ROOT/'scripts/header-review').glob('*.json')):
         for name,reason in json.loads(table.read_bytes()).items():
+            if name in decisions and reason.startswith('hold: '):
+                holds.add(name)
+                item = decisions[name]
+                if item.get('hold_sha256') != sha(reason.encode()):
+                    errors.append('Changed historical decision: '+name)
+                continue
             if reason.startswith('approve: '):
                 if name not in record['files']:
                     errors.append('Approval missing from inventory: '+name)
             elif not reason.startswith('hold: ') or record['excluded'].get(name)!=reason:
                 errors.append('Review decision differs: '+name)
+    for name,item in decisions.items():
+        action = item['decision']
+        if item['scope'] not in supplemental['scopes'] or (name in holds) != ('hold_sha256' in item):
+            errors.append('Missing scope or historical decision: '+name)
+        if action in ('full','part'):
+            row = record['files'].get(name,{})
+            if (row.get('before') != item['before'] or row.get('after') != item['after']
+                    or row.get('contributions_only',False) != (action == 'part')):
+                errors.append('Incorrect supplemental header: '+name)
+        elif action in ('map','preserve','sidecar'):
+            path = ROOT/name
+            if (name not in record['excluded'] or not path.is_file() or path.resolve()!=path
+                    or sha(path.read_bytes()) != item['before']):
+                errors.append('Changed mapped or retained input: '+name)
+        else:
+            errors.append('Invalid supplemental action: '+name)
     sidecar=ROOT/'scripts/generate_periodic_chart.py.license'
     expected=header('generator.py').replace('# ', '').replace('#\n','\n')
     if sidecar.is_symlink() or sidecar.read_text()!=expected:
@@ -322,7 +357,9 @@ def main():
             errors.append('Unbound historical prose mapping: '+name)
     print(json.dumps(dict(approved=len(record['files']),excluded=len(record['excluded']),
           contributions_only=sum(bool(r.get('contributions_only')) for r in record['files'].values()),
-          historical_prose_mapped=len(mapped),remaining_deferred=len(record['held_sha256'].keys()-mapped.keys()),
+          historical_prose_mapped=len(mapped),
+          supplemental=collections.Counter(v['decision'] for v in supplemental_review()['files'].values()),
+          remaining_deferred=len(record['held_sha256'].keys()-mapped.keys()-supplemental_review()['files'].keys()),
           pending=[str(p.relative_to(ROOT)) for p,_,_ in pending] if args.audit or args.check else len(pending),unreviewed=unknown,
           errors=errors,groups=dict(collections.Counter(r['group'] for r in record['files'].values())),
           exclusions=record['excluded'] if args.audit else None),ensure_ascii=False,indent=2))

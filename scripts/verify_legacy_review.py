@@ -82,6 +82,14 @@ def verify(repo=None):
         path=ROOT/name
         require(path.resolve()==path, 'Linked review path')
         raw=path.read_bytes()
+        if action=='hold':
+            later=headers.supplemental_review()['files'][name]
+            require(later['before']==item['before'], 'Changed original: '+name)
+            if later['decision'] in ('full','part'):
+                row=headers.reviewed()[name]
+                require(headers.check_file(name,row,original)==raw and headers.check_file(name,row,raw)==raw,
+                        'Supplemental review changed body: '+name)
+                continue
         if action in ('hold','map'):
             require(headers.sha(raw)==item['before'] and name not in headers.reviewed(), 'Frozen file changed: '+name)
             if action=='map':
