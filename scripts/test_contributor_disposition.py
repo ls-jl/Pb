@@ -3,6 +3,7 @@
 import hashlib,json
 from pathlib import Path
 import unittest
+from capsule_origin import approved
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -17,8 +18,12 @@ class Disposition(unittest.TestCase):
         actual={r['path']:r['reviewed_sha256'] for r in new['files']}
         self.assertEqual(len(new['files']),12)
         self.assertEqual(actual,expected)
+        corrected=approved(ROOT)
         for r in new['files']:
             data=(ROOT/r['path']).read_bytes()
+            if r['path'] in corrected:
+                self.assertEqual(hashlib.sha256(data).hexdigest(),corrected[r['path']])
+                continue
             self.assertEqual(hashlib.sha256(data).hexdigest(),r['reviewed_sha256'])
             self.assertIn(b'BSD-style license', data[:300])
             self.assertEqual(r['decision'],'retain-existing-bsd')

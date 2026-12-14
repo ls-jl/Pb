@@ -172,8 +172,16 @@ def check(record):
                             introduced=row['introduced'], history_revisions=len(changes),
                             local_evidence=context, marker_line=old['line'],
                             upstream_comparators=case['upstream']))
+    from capsule_origin import approved
+    corrected=approved(ROOT)
+    for row in results:
+        if row['path'] in corrected:
+            row.update(status='reviewed-pb-capsule', current_sha256=corrected[row['path']],
+                       authority_record='docs/licensing/capsule-origin-20261214.json')
+    drift=[row for row in drift if row['path'] not in corrected]
     return dict(evidence_consistent=True, rights_confirmed=False, authorization_granted=False,
-                bsd_files_checked=221, priority_unconfirmed=12,
+                bsd_files_checked=221, frozen_priority_entries=12, priority_unconfirmed=12-len(corrected),
+                current_capsule_reviewed=len(corrected),
                 historical_authority='unconfirmed', authorizations_reviewed=0,
                 working_tree_drift=drift, priority=results)
 
@@ -192,8 +200,8 @@ def main(argv=None):
     if args.json:
         print(json.dumps(result, indent=2, ensure_ascii=True))
     else:
-        print('Evidence consistent: 221 BSD files; 12 priority items UNCONFIRMED; '
-              '0 authorizations reviewed. No ownership confirmation or grant.')
+        print('Frozen evidence: 221 BSD files; current capsule review:', result['current_capsule_reviewed'],
+              '; remaining unconfirmed:', result['priority_unconfirmed'])
         for row in result['working_tree_drift']:
             print('Current bytes NOT REVIEWED: ' + row['path'])
     return 2 if args.require_confirmed else 0

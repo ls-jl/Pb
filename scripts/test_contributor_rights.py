@@ -13,7 +13,9 @@ class RightsTests(unittest.TestCase):
     def test_actual_evidence_not_authorization(self):
         result = audit.check(self.record)
         self.assertEqual(result['bsd_files_checked'], 221)
-        self.assertEqual(result['priority_unconfirmed'], 12)
+        self.assertEqual(result['frozen_priority_entries'], 12)
+        self.assertEqual(result['current_capsule_reviewed'], 2)
+        self.assertEqual(result['priority_unconfirmed'], 10)
         self.assertFalse(result['rights_confirmed'])
         self.assertFalse(result['authorization_granted'])
 

@@ -204,6 +204,7 @@ EXACT = {
                      'docs/licensing/contributor-rights.json',
                      'docs/licensing/contributor-commissioning-20261214.json',
                      'docs/licensing/contributor-disposition-20261214.json',
+                     'docs/licensing/capsule-origin-20261214.json',
                      'chromium/dependency-patches/mpp/reviewed.json',
                      'chromium/baseline.json', 'chromium/glibc229_sources.json',
                      'chromium/patches/upstream-manifest.json', 'src/assets/periodic/provenance.json',
@@ -268,6 +269,12 @@ def owner_grants():
         raise ValueError('Unexpected PenChat grant')
     return {name: row['reviewed_sha256'] for name, row in review['files'].items()
             if row['status'] == 'approved'}
+
+
+@lru_cache(maxsize=1)
+def capsule_grants():
+    from capsule_origin import approved
+    return approved(ROOT)
 
 
 def classify(path, data):
@@ -342,6 +349,9 @@ def classify(path, data):
         header.append(line)
     header = '\n'.join(header)
     identifiers = [value.removesuffix('*/').strip() for value in SPDX.findall(header)]
+    if path in capsule_grants():
+        return ('pb-original' if identifiers == [DUAL] and
+                hashlib.sha256(data).hexdigest() == capsule_grants()[path] else 'unreviewed')
     if path in owner_grants():
         if identifiers == [DUAL] and hashlib.sha256(data).hexdigest() == owner_grants()[path]:
             return 'pb-penchat-owner'
@@ -442,6 +452,10 @@ def inventory():
         raise ValueError('Review changed SDK files against upstream evidence before refreshing scope')
     if any(files.get(n, {}).get('group') != 'pb-penchat-owner' for n in owner_grants()):
         raise ValueError('Recheck the scope of changed PenChat adaptations before refreshing the inventory')
+    from capsule_origin import approved as capsule_approved
+    for name in capsule_approved(ROOT):
+        if files.get(name, {}).get('group') != 'pb-original':
+            raise ValueError('Recheck capsule ownership/header: ' + name)
     if files['assets/certs/ca-certificates.crt']['group'] != 'mozilla-ca':
         raise ValueError('Review modified CA bundle')
     references = {name for group in GROUPS.values() for name in group['evidence']}

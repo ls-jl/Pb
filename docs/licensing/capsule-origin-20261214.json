@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "review_date": "2026-12-14",
+  "base_revision": "fbeaa8256f2662c2027ea871976bd51606f2e522",
+  "introduction": "ea2b8a005ef760edf118873a880730569bf5b4b8",
+  "author": "ls-jl",
+  "expression": "AGPL-3.0-only OR LicenseRef-Pb-Alternative",
+  "additional_permission": "LICENSES/Pb-Mali-Linking-Exception-1.0.txt",
+  "basis": [
+    "Owner identifies capsule implementation as locally commissioned work and requested correction.",
+    "Local HTML/CSS/JS prototype matches the native 96px gesture, 30% snap and cubic-bezier(.22,1,.36,1) behavior.",
+    "No external implementation was identified in the reviewed Chromium toolbar/omnibox comparison."
+  ],
+  "scope": "Only the two listed implementation/test files at reviewed hashes; not their dependencies, Views integration or external prototype assets.",
+  "historical_bsd": "Existing BSD notices and previously granted rights are preserved in frozen records; no old artifact is rewritten.",
+  "files": {
+    "chromium/embedder/pen_capsule.h": {
+      "previous_sha256": "206cbeb638b81016efd8f3bf4ee857688fb02aee62c93e1a3ca82ff0082c5612",
+      "reviewed_sha256": "dec4b595b1b276a3d40c1ab80d7127206f26c96e0f7410215413479cdddaf8c7",
+      "body_sha256": "480b47fb71fe870a892781e61a8e0437faf3bc30a582005f6bebdc6b097f3ae7"
+    },
+    "chromium/tests/capsule_test.cc": {
+      "previous_sha256": "55e2032c778b78800bdef9f4b3bccd3fba48d98f16269797f944dfb3e2bb8523",
+      "reviewed_sha256": "a3c3ed0276ac9b8dabf77dfdce99bad3f256b91525275ad22e5b33b261cd5d56",
+      "body_sha256": "f1b9877b87e0a71610dbf7abc288e21c184544a34fbf448e218daa60da7b82b9"
+    }
+  }
+}

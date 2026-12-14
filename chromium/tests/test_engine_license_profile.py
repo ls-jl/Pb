@@ -100,10 +100,10 @@ class ProfileTests(unittest.TestCase):
         from stage_embedder import inputs
         root=Path(__file__).resolve().parents[1]
         previous=json.loads((root/'licenses/engine-metadata-d309-window121.json').read_text())
-        profile=json.loads((root/'licenses/engine-metadata-d309-legal121.json').read_text())
+        profile=json.loads((root/'licenses/engine-metadata-d309-capsule-origin.json').read_text())
         allowed={'pen_browser/'+name for name in ('pen_window.h','pen_window_internal.cc',
             'pen_window_menus.cc','pen_internal_history.h','pen_internal_page.cc',
-            'pen_ui_model.h','pen_strings.cc')}
+            'pen_ui_model.h','pen_strings.cc','pen_capsule.h')}
         self.assertEqual({key for key,value in profile['source_files'].items()
             if value!=previous['source_files'].get(key)},allowed)
         for key in previous.keys() - {'source_files'}:

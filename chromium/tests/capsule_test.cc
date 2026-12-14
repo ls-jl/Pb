@@ -1,6 +1,6 @@
-// Copyright 2026 The Chromium Authors
-// Use of this source code is governed by a BSD-style license that can be
-// found in the LICENSE file.
+// Copyright (c) 2026 ls-jl.
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Pb-Alternative
+// See LICENSE and LICENSES/Pb-Mali-Linking-Exception-1.0.txt.
 #include "pen_capsule.h"
 #include <array>
 #include <cassert>

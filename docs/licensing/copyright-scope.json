@@ -64,18 +64,18 @@
       }
     ]
   },
-  "total": 3545,
+  "total": 3550,
   "counts": {
     "abi-review": 3,
     "artwork": 311,
     "chromium-bsd-retained": 4,
-    "chromium-bsd-review": 211,
+    "chromium-bsd-review": 209,
     "chromium-mixed-review": 98,
     "configuration": 28,
     "dependency-patches-review": 12,
-    "documentation": 530,
+    "documentation": 531,
     "drm-headers": 3,
-    "historical-evidence": 43,
+    "historical-evidence": 44,
     "kernel-gpl": 128,
     "kernel-patches-review": 45,
     "kernel-uapi": 1,
@@ -84,7 +84,7 @@
     "mpp-patches": 8,
     "pb-bsd-review": 6,
     "pb-candidate-unreviewed": 53,
-    "pb-original": 547,
+    "pb-original": 551,
     "pb-penchat-owner": 8,
     "pb-relocated": 6,
     "pb-research-unreviewed": 5,
@@ -96,7 +96,7 @@
     "pinyin-provenance": 5,
     "pinyin-resource": 2,
     "project-notices": 14,
-    "provenance": 29,
+    "provenance": 30,
     "rockchip-patches": 10,
     "sdk-alibaba-notice": 20,
     "sdk-apache": 9,
@@ -588,7 +588,7 @@
     },
     "chromium/README.md": {
       "group": "documentation",
-      "sha256": "cff1511177904b27adbb5647e5e7fbab91574130d003c8748387398438c422ba"
+      "sha256": "8332c6549223d787600352437f61951440af93867fb7a659fbdf807845692fae"
     },
     "chromium/args.gn": {
       "group": "pb-candidate-unreviewed",
@@ -1101,10 +1101,8 @@
       "bsd_survey": "uncertain"
     },
     "chromium/embedder/pen_capsule.h": {
-      "group": "chromium-bsd-review",
-      "sha256": "206cbeb638b81016efd8f3bf4ee857688fb02aee62c93e1a3ca82ff0082c5612",
-      "bsd_notice": "chromium/embedder/LICENSE",
-      "bsd_survey": "owner-review"
+      "group": "pb-original",
+      "sha256": "dec4b595b1b276a3d40c1ab80d7127206f26c96e0f7410215413479cdddaf8c7"
     },
     "chromium/embedder/pen_capture_audio_config.h": {
       "group": "pb-original",
@@ -2551,6 +2549,10 @@
     "chromium/licenses/engine-metadata-d309-camera-orientation.json": {
       "group": "historical-evidence",
       "sha256": "9b13ec9879917f248a7506321726dec23eeacc9aadd7be0ca3d3c40fe51313d1"
+    },
+    "chromium/licenses/engine-metadata-d309-capsule-origin.json": {
+      "group": "historical-evidence",
+      "sha256": "44d3a6b1dc9686b73773cb2dee2c37055de96d58ed395e612079499e3db16a65"
     },
     "chromium/licenses/engine-metadata-d309-capsule-toolbar.json": {
       "group": "historical-evidence",
@@ -4335,10 +4337,8 @@
       "sha256": "579286e0bc367418f604eebf395b7cfef1c2b334fc058d72e0e901f9f8f0b3b0"
     },
     "chromium/tests/capsule_test.cc": {
-      "group": "chromium-bsd-review",
-      "sha256": "55e2032c778b78800bdef9f4b3bccd3fba48d98f16269797f944dfb3e2bb8523",
-      "bsd_notice": "chromium/embedder/LICENSE",
-      "bsd_survey": "owner-review"
+      "group": "pb-original",
+      "sha256": "a3c3ed0276ac9b8dabf77dfdce99bad3f256b91525275ad22e5b33b261cd5d56"
     },
     "chromium/tests/capture_allocator_trace.py": {
       "group": "pb-tests-unreviewed",
@@ -7602,7 +7602,7 @@
     },
     "chromium/tests/test_engine_license_profile.py": {
       "group": "pb-tests-unreviewed",
-      "sha256": "c3e3f374c9fdda18ee88e2675d0f7eaaf602a49b290d4e3d7a941e7648182dcc"
+      "sha256": "0335822ee2df5d5c21aab2755ac2a3e4b2a96c5d35615a13f51f46978b62dabc"
     },
     "chromium/tests/test_engine_notice_bundle.py": {
       "group": "pb-tests-unreviewed",
@@ -10324,6 +10324,14 @@
       "group": "project-notices",
       "sha256": "da6ea8ff82c42cac472e0648f2af7c792399f8576478911623ae4fea4c7fb8ae"
     },
+    "docs/licensing/capsule-origin-20261214.json": {
+      "group": "provenance",
+      "sha256": "568e1b49a126d777839aec4ab25acb992c7a76aba625b049ffa4ab53433d21ae"
+    },
+    "docs/licensing/capsule-origin-20261214.md": {
+      "group": "documentation",
+      "sha256": "571677fc74ad66e78db32d5b029af2b7574456a0210e7b861ec918c1e4cfde89"
+    },
     "docs/licensing/chromium-attribution.json": {
       "group": "historical-evidence",
       "sha256": "d8a28247bcbce6a3117fe8edcff926df820c619117b5310abddf75631bf5052b"
@@ -10354,7 +10362,7 @@
     },
     "docs/licensing/contributor-disposition-20261214.md": {
       "group": "documentation",
-      "sha256": "be7d80745bf336b7186519e27d4c241a75f32272c2c8a797ba1408fad35b8081"
+      "sha256": "cde14f24dbd76c051f844d3da1601ffe30af6401daf77de36a243e7f173ea282"
     },
     "docs/licensing/contributor-rights.json": {
       "group": "provenance",
@@ -10362,7 +10370,7 @@
     },
     "docs/licensing/contributor-rights.md": {
       "group": "documentation",
-      "sha256": "bd8373e0c49a5115c88c3c3cbbf351e45720bdd3181e95d7c6fa8d57ce5d5146"
+      "sha256": "65c026402b32fc73af1215cc09c3d75f470fd179b5a08b502b61add0e16e0c36"
     },
     "docs/licensing/copyright-scope.json": {
       "group": "project-notices",
@@ -11150,7 +11158,7 @@
     },
     "scripts/audit_contributor_rights.py": {
       "group": "pb-original",
-      "sha256": "1ce77f318bf4f940eb36cb550287d09e9fede78aa90e30c31a721759fbb450ec"
+      "sha256": "f82144a25ca40aa5a5b6b4ccaaa5add297cae410c15fc2bbeaa74bd48e2e6b7d"
     },
     "scripts/audit_falcon_sdk.py": {
       "group": "pb-original",
@@ -11232,13 +11240,17 @@
       "group": "pb-tools-unreviewed",
       "sha256": "2693aeb63942154f7e9ad264d2b49af04976a1cefe755c3383ec8ff0a4fdb3fb"
     },
+    "scripts/capsule_origin.py": {
+      "group": "pb-original",
+      "sha256": "699aa97278143f2bd9300fd901e7a1bb0b7ecca70a285c3fd8726a178865dd7d"
+    },
     "scripts/check_build_env.sh": {
       "group": "pb-tools-unreviewed",
       "sha256": "3ceacd038b084e194ea8a15a7477824e5e63ba70196fb997ab006b1635788c00"
     },
     "scripts/check_repo.sh": {
       "group": "pb-tools-unreviewed",
-      "sha256": "bb39c9937e7e186c06217d34100d2cac4386eb98f0e4f6e2bedbb50a50d40f18"
+      "sha256": "cb850df43d6d96253bad130d533e718990bae24cba3c97494f342038afa46dc0"
     },
     "scripts/check_standalone.py": {
       "group": "pb-tools-unreviewed",
@@ -11258,7 +11270,7 @@
     },
     "scripts/generate_copyright_scope.py": {
       "group": "pb-original",
-      "sha256": "0d18e93d3e0ee359834e2b2ca9b3abf48c1ceafdaaed4d15f6f38a72417f1249"
+      "sha256": "4e771b89fece0fc721ae986798a46fc3e3e57c86c706055d208531e323ae61f3"
     },
     "scripts/generate_falcon_legal.py": {
       "group": "pb-original",
@@ -11376,17 +11388,21 @@
       "group": "pb-tests-unreviewed",
       "sha256": "7124e7c1e455b80d380683422c284e8cb5929849db1416794b35deeabb83e295"
     },
+    "scripts/test_capsule_origin.py": {
+      "group": "pb-original",
+      "sha256": "5e6bcf445b92cf7de2b05044cd809d58f99740fe2ad52fbe7f79b83cef1e3b19"
+    },
     "scripts/test_codec_scope.py": {
       "group": "pb-original",
       "sha256": "750a0a89c6f141972994a613985fc9fb08da9172fe59fd1d909df2da23a0ef61"
     },
     "scripts/test_contributor_disposition.py": {
       "group": "pb-original",
-      "sha256": "ec0c25c90ea0ccd844c9cff15a7e0b09569b2efd0ae79a850f0248161502e0e1"
+      "sha256": "f7c8d0fea0f934885311cf76faf7df3dfa3db848064112632bf310f7fbe7c9ee"
     },
     "scripts/test_contributor_rights.py": {
       "group": "pb-original",
-      "sha256": "e7ddf07b7597e8a74bd69ab36476f495618b744068bb24fdd44ebf451128a809"
+      "sha256": "54c9e672bae2e4a0da804f26c1525cdca7a9e497cbf866db120aaf06c9f4baa6"
     },
     "scripts/test_copyright_scope.py": {
       "group": "pb-original",
