@@ -306,6 +306,8 @@ def classify(path, data):
     """Resolve non-source and third-party boundaries before reading any project markers."""
     if path.startswith('scripts/header-review/') and path.endswith('.json'):
         return 'provenance'
+    if path == 'scripts/generate_periodic_chart.py.license':
+        return 'project-notices'
     if path in EXACT:
         return EXACT[path]
     file = PurePosixPath(path)

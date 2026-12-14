@@ -72,8 +72,12 @@ class Frontend(unittest.TestCase):
         self.assertEqual(self.report['firmware'], ['$am', 'global', 'pm'])
         self.assertEqual(self.report['nativeBridge'], ['browser'])
         self.assertEqual(self.report['helpers']['app.js'], {'appLoader': 1})
-        self.assertEqual(sum(x.get('renderPrologues', 0) for x in self.report['helpers'].values()), 4)
-        self.assertEqual(len(self.report['chunks']), 8)
+        # The terms component adds a second frame renderer (also in AMR 6154353a).
+        self.assertEqual({name: item.get('renderPrologues', 0)
+                          for name, item in self.report['helpers'].items()},
+                         {'app.js': 0, 'browser.js': 1, 'frame.js': 2, 'index.js': 2})
+        self.assertEqual(len(self.report['chunks']), 9)
+        self.assertEqual(sum(name.startswith('browser-entry-') for name in self.report['chunks']), 1)
         self.assertIn('$am', self.report['chunks']['frame.js']['dynamicImports'])
         self.assertNotIn(str(self.stage), json.dumps(self.report))
         self.assertFalse(list(self.stage.glob('*.amr')))

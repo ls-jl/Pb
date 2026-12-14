@@ -46,5 +46,13 @@ class HeaderTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             h.check_file('a.cc',dict(before='a',after='b'),b'int unknown;')
 
+    def test_actual_review_rejects_duplicate_or_missing_grant(self):
+        name='chromium/embedder/pen_capsule.h'
+        raw=(h.ROOT/name).read_bytes()
+        row=h.reviewed()[name]
+        self.assertEqual(h.check_file(name,row,raw),raw)
+        for bad in (raw+raw, raw.replace(h.SPDX.encode(),b'ordinary comment')):
+            with self.assertRaises(ValueError):h.check_file(name,row,bad)
+
 
 if __name__=='__main__':unittest.main()

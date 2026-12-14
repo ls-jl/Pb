@@ -18,7 +18,6 @@ import collections
 from functools import lru_cache
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
 import subprocess
@@ -148,6 +147,22 @@ def check_file(name, row, raw):
     return new
 
 
+def review_errors(record):
+    errors=[]
+    for table in sorted((ROOT/'scripts/header-review').glob('*.json')):
+        for name,reason in json.loads(table.read_bytes()).items():
+            if reason.startswith('approve: '):
+                if name not in record['files'] and record['excluded'].get(name)!='deferred: batch':
+                    errors.append('Approval missing from inventory: '+name)
+            elif not reason.startswith('hold: ') or record['excluded'].get(name)!=reason:
+                errors.append('Review decision differs: '+name)
+    sidecar=ROOT/'scripts/generate_periodic_chart.py.license'
+    expected=header('generator.py').replace('# ', '').replace('#\n','\n')
+    if sidecar.is_symlink() or sidecar.read_text()!=expected:
+        errors.append('Wrong periodic generator sidecar')
+    return errors
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     mode=parser.add_mutually_exclusive_group(required=True)
@@ -157,7 +172,7 @@ def main():
     if record['base']!=BASE or record['files'].keys() & record['excluded'].keys():
         raise ValueError('Invalid header review scope')
     paths=set(subprocess.check_output(['git','ls-files','-z'],cwd=ROOT).decode().split('\0'))-{''}
-    pending=[];errors=[]
+    pending=[];errors=review_errors(record)
     for name,row in record['files'].items():
         p=ROOT/name
         if name not in paths or p.resolve()!=p or not p.is_file() or p.stat().st_nlink!=1:
@@ -166,7 +181,7 @@ def main():
         try:new=check_file(name,row,raw)
         except ValueError as exc:errors.append(str(exc));continue
         if new!=raw:pending.append((p,raw,new))
-    unknown=sorted(n for n in paths-set(record['files'])-set(record['excluded']) if style(n))
+    unknown=sorted(paths-set(record['files'])-set(record['excluded']))
     for name,reason in record['excluded'].items():
         if reason.startswith('hold:') and name in paths:
             if sha((ROOT/name).read_bytes())!=record['held_sha256'][name]:
