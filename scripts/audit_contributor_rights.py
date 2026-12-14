@@ -189,10 +189,10 @@ def check(record):
                             local_evidence=context, marker_line=old['line'],
                             upstream_comparators=case['upstream']))
     from capsule_origin import approved
-    from license_headers import native_review, native_header_change, snapshot_review, snapshot_change
+    from license_headers import native_review, native_header_change, scoped_review, snapshot_change
     corrected=approved(ROOT)
     reviewed=native_review()
-    mixed=snapshot_review()['mixed']
+    mixed=scoped_review()
     for name, entry in mixed.items():
         require(entry['before']==survey['files'][name]['sha256'], 'Wrong mixed origin: '+name)
         data=read_bytes(name)

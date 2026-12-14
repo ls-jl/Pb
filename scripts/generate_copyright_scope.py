@@ -231,6 +231,7 @@ EXACT = {
                      'docs/licensing/native-bsd-review.json',
                      'docs/licensing/bsd-followup.json',
                      'docs/licensing/bsd-snapshots.json',
+                     'docs/licensing/bsd-extensions.json',
                      'chromium/dependency-patches/mpp/reviewed.json',
                      'chromium/baseline.json', 'chromium/glibc229_sources.json',
                      'chromium/patches/upstream-manifest.json', 'src/assets/periodic/provenance.json',
@@ -506,7 +507,7 @@ def inventory():
     for name, review in headers.bsd_followup()['derived'].items():
         if files.get(name) != dict(group='chromium-bsd-derived', sha256=review['sha256']):
             raise ValueError('Recheck upstream-derived source: '+name)
-    for name, review in headers.snapshot_review()['mixed'].items():
+    for name, review in headers.scoped_review().items():
         if files.get(name) != dict(group='pb-contributions-only', sha256=review['after']):
             raise ValueError('Recheck scoped Chromium additions: '+name)
         files[name].update(bsd_notice=BSD, pb_scope=list(review['symbols']))
@@ -545,6 +546,8 @@ def inventory():
         'docs/licensing/historical-releases.json': ('historical-evidence',),
         'docs/licensing/bsd-snapshots.json': ('pb-original', 'pb-contributions-only'),
         'docs/licensing/bsd-snapshots.md': ('pb-original', 'pb-contributions-only'),
+        'docs/licensing/bsd-extensions.json': ('pb-original', 'pb-contributions-only'),
+        'docs/licensing/bsd-extensions.md': ('pb-original', 'pb-contributions-only'),
         BSD_SURVEY: BSD_GROUPS,
         'docs/licensing/third-party-components.json': ('vendor-notices',),
     }.items():

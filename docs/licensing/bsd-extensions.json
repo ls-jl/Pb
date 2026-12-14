@@ -1,0 +1,437 @@
+{
+  "baseline": "b2db9dd6cd1ca33cf67715970523a9179cdc4912",
+  "chromium": "d3091a1912a6669eb7bf4afac17352c9c314b04d",
+  "files": {
+    "chromium/embedder/pen_extensions.cc": {
+      "header": "H4",
+      "before": "f5bd8c3c8f94a07c066f8875de491bf5a283cba1eaa11b9354f4ebfdf2f59e7e",
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "basis": "request",
+      "body": "cdfa0d509d309b85b98110307f2390213f6fb70d21da8da821efecbf4ae1bc5f",
+      "after": "96e73ff1adbb2427f5a2eb9588bac15b8cc69b805cb40a1a6ee5de7b2b6ade5c"
+    },
+    "chromium/embedder/pen_extensions.h": {
+      "header": "H4",
+      "before": "62b2cbdd8a39d89b6f16553efcfa670facc99416373ca22e80d9fbe9e8c9d716",
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "basis": "request",
+      "body": "7705e911e1584cfba2637dab1056f82b8cd29669181254fe3ccf5c3de91bd09b",
+      "after": "db63978b55a1e80547d8b3a5db99bbfd9cba3ca5e70cb96feb05dc036451b5c9"
+    },
+    "chromium/embedder/pen_guest_directory.h": {
+      "header": "H3",
+      "before": "151a9acc61f7d413bb1b37d6464f0f185b3ac0a89be909f46521632af9a7d433",
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "basis": "guest",
+      "body": "1f537c547aad0a46235002041633ca04c0b8ef46c09b8bfa8ef866ad6c94f1bc",
+      "after": "ebf935df2b9e2cde043b6a4d21c2143c3655e5bb10b1023fe79e32541023ba13"
+    },
+    "chromium/tests/pen_extension_sync_store_unittest.cc": {
+      "header": "H4",
+      "before": "1ed8f184081f700eee91acb767d7d5150ad58daa87798ff30a9a15c39407f378",
+      "snapshot": "82ff1134842567e032eb0c1d6a53d63190e8d5a2",
+      "basis": "quota",
+      "body": "8088f4da9c122b91dce6f9ad14a26a6efded2dcf9ed580eb5e6fe040f11fd9ec",
+      "after": "bd751b909e29b6a89e10dd619e0a799916bf490708b208bf90b6a1e53e32fe9d"
+    },
+    "chromium/tests/pen_extension_value_store_unittest.cc": {
+      "header": "H4",
+      "before": "6dca7e245ceac4840670c18fc342759f9b10cd4548dfa67ab2a493049cd9d62d",
+      "snapshot": "82ff1134842567e032eb0c1d6a53d63190e8d5a2",
+      "basis": "ephemeral",
+      "body": "2321ffb571717138207254d127198815935fe1e826ab853a863f17b7ddaf06d1",
+      "after": "2a18fd7b541232d352db1eacf8b6cd1300ed1ebfd0358504c6b2542740a560bc"
+    },
+    "chromium/tests/pen_extensions_test.cc": {
+      "header": "H4",
+      "before": "92a8a81b8f83d00fa77534a3dae03dc10331ef6380118ed100799079bb7b06e4",
+      "snapshot": "82ff1134842567e032eb0c1d6a53d63190e8d5a2",
+      "basis": "request-tests",
+      "body": "1ec850258fc6cec4e859984b7e33a4a790ddbe1c25ed5cd0d5846522e8ecb7ed",
+      "after": "31aba2a30cff41c11e18fd6983365998298ea96119708d4696debc2b75e0849a"
+    },
+    "chromium/tests/run_pen_extension_sync_store_tests.py": {
+      "header": "H1",
+      "before": "4960c3b58324c69590fa1b626001278d86b00a4497a4a9cd16af25c3b67d0ad8",
+      "snapshot": "82ff1134842567e032eb0c1d6a53d63190e8d5a2",
+      "basis": "runner",
+      "body": "8ff6eb5bce7d4d01670858df5e1c055287bd51a6aa814e63641dc4b93967c137",
+      "after": "22d006f3f227ce2e139ebe316590a8fe712210db14929ca304ff40d40016d1e1"
+    },
+    "chromium/tests/run_pen_extension_value_store_tests.py": {
+      "header": "H1",
+      "before": "c0d3dcea6609c7c186027c2e2cff8b842191ee6a5f83dc4126732ad7ee4f2822",
+      "snapshot": "82ff1134842567e032eb0c1d6a53d63190e8d5a2",
+      "basis": "runner",
+      "body": "bb67ad1a6e43288a1ea3cbaecbc66a2a377556e7d9b69cfdff26d314a2c5b1cf",
+      "after": "4658c45843bcda52e0d09374d83d5e84cc8135e8f612fdcef431b02b644b0c89"
+    },
+    "chromium/tests/run_pen_update_catalog_parser_tests.py": {
+      "header": "H1",
+      "before": "7c4afe2d96f01c4cd92b793dec73b0a1714961d4a7a66d528e1341890330d479",
+      "snapshot": "82ff1134842567e032eb0c1d6a53d63190e8d5a2",
+      "basis": "runner",
+      "body": "51848c3a0675892e98d0b8953befb74567b1329b121bdb0d3a89618cdda8fd6f",
+      "after": "e40f673269999430e4ff191cd2917141b0ac2fc7bde5fbc1045a1524a8ad2cba"
+    }
+  },
+  "mixed": {
+    "chromium/embedder/pen_extension_permission_prompt.cc": {
+      "header": "H4",
+      "before": "ee91e65b9c0f50e5d199c6ef571100cb21064ac061f8a2b0be0dc9d871507756",
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "symbols": {
+        "ValidWarnings": {
+          "line": 52,
+          "line_sha256": "1397058abbd0cd1170db7f701c3a57d495daafaeef09fdde1bdb7b8bd188cdd7",
+          "commit": "47c5942604108e143674ebe816d4225927c4ad07"
+        },
+        "PromptBounds": {
+          "line": 70,
+          "line_sha256": "ecc3b5ebfab939aaaa25867916e39a1a6eb915b683937d518ce2a9c6445e0831",
+          "commit": "47c5942604108e143674ebe816d4225927c4ad07"
+        }
+      },
+      "after": "9f65437adefb275a20adbe879ed075fe8fd3150ac5ac72ae2bf559eba68125a3"
+    },
+    "chromium/embedder/pen_extension_value_store.cc": {
+      "header": "H4",
+      "before": "d317505283c125d29371af5cfd1ae9d387e42cfce8f0697528377d98a6626433",
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "symbols": {
+        "EphemeralValueStoreFactory::DeleteValueStore": {
+          "line": 185,
+          "line_sha256": "b62a4f0652aeab754ba4f144833809a7b33d161df3403932e73970d162018637",
+          "commit": "47c5942604108e143674ebe816d4225927c4ad07"
+        }
+      },
+      "after": "637ea49305f3be334f91d54e6c5693fa6721cad31c3316b94df7d934f5f1fc99"
+    },
+    "chromium/embedder/pen_extensions_browser_client.cc": {
+      "header": "H4",
+      "before": "a3b87d5d0eb78076ec9b1e96878d815316c77eaa2a31dcb463fca7ec8ee60d8b",
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "symbols": {
+        "PenExtensionTabHelper::SetIdentity": {
+          "line": 122,
+          "line_sha256": "88fe736500a364ee4d29a7b78bdbe001b2ebec270e571fb2011071a323d30ec2",
+          "commit": "47c5942604108e143674ebe816d4225927c4ad07"
+        },
+        "PenExtensionTabHelper::SendIdentity": {
+          "line": 145,
+          "line_sha256": "74c0f4663e344837cc8d5a7b6e96492ebbf1ed3aea7a25a7e07f5a2c18ad0008",
+          "commit": "47c5942604108e143674ebe816d4225927c4ad07"
+        }
+      },
+      "after": "2f27a1066d8dd2978561a98a33a9a3dae1614e72983e7140f0c126888daf65e2"
+    },
+    "chromium/embedder/pen_extensions_extra_api.cc": {
+      "header": "H4",
+      "before": "10df46db0f164ba86ff34d76e5ca08c28467429d2e7cb778608c4699c37ce03e",
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "symbols": {
+        "IsUnsupportedManagementMethod": {
+          "line": 39,
+          "line_sha256": "6951b12d389e5ea91f057461c28b024bb2c4cfc620fda0ce0f419de4198d1a42",
+          "commit": "47c5942604108e143674ebe816d4225927c4ad07"
+        },
+        "IsExtraAPI": {
+          "line": 46,
+          "line_sha256": "bd696ceedc6151155d22cf3fbb5019487a395e218210299d2312fd4d0dc6f28e",
+          "commit": "47c5942604108e143674ebe816d4225927c4ad07"
+        }
+      },
+      "after": "ac40aea856a286ccc7ebaa255a7cc52c3e36382ceefca6fdb85254abdb6ab3c2"
+    },
+    "chromium/embedder/pen_extensions_tab_api.cc": {
+      "header": "H3",
+      "before": "aab88aeb50185261ea38a8dba306648a55e141cb48391b2e83dc79a1588955a9",
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "symbols": {
+        "TabFunction::ScopeValid": {
+          "line": 273,
+          "line_sha256": "03d37a52e0afea43c35538b9ea95b82605997dc583fb5ee28ada613bcbedf57d",
+          "commit": "47c5942604108e143674ebe816d4225927c4ad07"
+        }
+      },
+      "after": "34dccee8a732eeabe354d2c1d2966f8d5ef235ce6850bb7acd5a5b41a6dfccc7"
+    },
+    "chromium/tests/async_panel_reply_test.cc": {
+      "header": "H4",
+      "before": "9940bde354af5f96034aff88de9f2cab39017fbec194ce72fa134c5295a5fe6a",
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "symbols": {
+        "main: stale bookmark assertions": {
+          "line": 30,
+          "line_sha256": "6e3bc07570c7fc1813a3c0da8ea4faa2d13f649f5dbfca5810804f982193e845",
+          "commit": "964eaccc16126288527f04aed543e21b150ca351"
+        }
+      },
+      "after": "073d3da1e1b745bf5b5008c10bc0308ffd3d2a303ccb3b535135a8f0a7f14100"
+    },
+    "chromium/tests/browsing_data_completion_test.cc": {
+      "header": "H4",
+      "before": "b4b655c3e5bdfd108edef129bc544ff4c7a7f64dbc11dbd72bba2296f75f0221",
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "symbols": {
+        "main: removal completion assertions": {
+          "line": 93,
+          "line_sha256": "7d0c497172bd1525d49bc508a5549797357626d538c0c148f18b4f48ba3df2fd",
+          "commit": "964eaccc16126288527f04aed543e21b150ca351"
+        }
+      },
+      "after": "0f898d010f7a4740cdf5bbdcba495181d431221f171996be8c6b891ff1e60584"
+    },
+    "chromium/tests/local_keyboard_contacts_test.cc": {
+      "header": "H3",
+      "before": "24b47e594bac596f976479e298489e05a7287ac22986cde7b5479f68047f9de0",
+      "snapshot": "82ff1134842567e032eb0c1d6a53d63190e8d5a2",
+      "symbols": {
+        "MenuContactDoesNotReopenEditor": {
+          "line": 754,
+          "line_sha256": "988c5f62f676e7a54abff3b15ff7abe13f5f507401579d1e7205b1aee50fffa6",
+          "commit": "a5bb6a00e940fea938dbcbbc895ef43e36288e2b"
+        },
+        "ProtectedEdgeNeverReachesPage": {
+          "line": 791,
+          "line_sha256": "68e4156af531dbb0059df58e3404196ae8b37ffda6a78e959442f9e7bec2557a",
+          "commit": "ee19511ef0f10cc6ae45306b03319a3e066764da"
+        }
+      },
+      "after": "5fa3ccbf675ae6781f6a284355f648ef3ea0dfb2da6c45965fc3705e69fc1a69"
+    },
+    "chromium/tests/local_keyboard_geometry_dump.cc": {
+      "header": "H3",
+      "before": "559b732be8acf250324cda1c2ee806fbf91a6bd9ffe6bd83b43fd68ebd8e1545",
+      "snapshot": "82ff1134842567e032eb0c1d6a53d63190e8d5a2",
+      "symbols": {
+        "main: key_inset": {
+          "line": 62,
+          "line_sha256": "655baa3a44c06b2477c3a34828db2f8c01af968b68bd97605f86f1b2ae07b0eb",
+          "commit": "574805390e87b28febb8cfcf012f01d329948586"
+        },
+        "main: physical_size": {
+          "line": 64,
+          "line_sha256": "9cefefb50d7591047ee6d99c9c2358b3330439063a81b123fa11ecc3cbe447db",
+          "commit": "82ff1134842567e032eb0c1d6a53d63190e8d5a2"
+        },
+        "main: logical_size": {
+          "line": 65,
+          "line_sha256": "497e861ec951bd98de7220b2b9600aa0a633e466d1b6609c479bcba15b661b4e",
+          "commit": "82ff1134842567e032eb0c1d6a53d63190e8d5a2"
+        }
+      },
+      "after": "235d47b7003b9d0b3769fc0a1455ad202246915ab926bb63650b4ea2cd53c7b1"
+    },
+    "chromium/tests/local_keyboard_preview_test.cc": {
+      "header": "H3",
+      "before": "d4079f9aac9d2eb74ecad4d2fd9746432f940a28f1aa4a0d2ffee8ef4dd652a6",
+      "snapshot": "82ff1134842567e032eb0c1d6a53d63190e8d5a2",
+      "symbols": {
+        "HandlesCrossWithFixedOppositeAnchor": {
+          "line": 649,
+          "line_sha256": "07597068ab05a7e5b08c6c370a8b6b1518cc0c0ea6f333bc02a140d680204d29",
+          "commit": "82ff1134842567e032eb0c1d6a53d63190e8d5a2"
+        },
+        "ScrolledMultilineMagnifierUsesActualCaret": {
+          "line": 1673,
+          "line_sha256": "6dd670e5bdbaddb1dd587fa3e8061382f0a517854ab1eb051e6c933d57d6c3d5",
+          "commit": "82ff1134842567e032eb0c1d6a53d63190e8d5a2"
+        },
+        "DestroyPreviewHidesLiveMagnifier": {
+          "line": 1746,
+          "line_sha256": "37bbb9b47485b3eb4ea6958f79ffc2fbbab08bbefd3533c3d4be6b6eba00c04b",
+          "commit": "82ff1134842567e032eb0c1d6a53d63190e8d5a2"
+        }
+      },
+      "after": "9f3b00287ba8ada8f39bbd0d98874f67ae8d722451db20f88e15ef160f67f2c4"
+    },
+    "chromium/tests/pen_update_catalog_parser_unittest.cc": {
+      "header": "H4",
+      "before": "5453c4ca587948e3c2e21ff5798bb699b1cdec90391064f5198dfaf56645dd72",
+      "snapshot": "82ff1134842567e032eb0c1d6a53d63190e8d5a2",
+      "symbols": {
+        "LinkLimitCountsDuplicatesAndEmptyHrefs": {
+          "line": 170,
+          "line_sha256": "819c2e95addc6eaffe140170afcdc385758f4339b3bc80187fa7480ef1e12e92",
+          "commit": "82ff1134842567e032eb0c1d6a53d63190e8d5a2"
+        },
+        "RootAndReleaseResultsFeedStrictCatalogUnchanged": {
+          "line": 269,
+          "line_sha256": "9ca0a043109c8f775b99df3f4be5fc46946ab411ad80785eb2e6d1a38420d088",
+          "commit": "82ff1134842567e032eb0c1d6a53d63190e8d5a2"
+        },
+        "CancelledControllerCanDropPostedReplySafely": {
+          "line": 312,
+          "line_sha256": "81d058883df2d70fed6255ade5b94111b8d94bce55ef920da51f7a90faf89e32",
+          "commit": "82ff1134842567e032eb0c1d6a53d63190e8d5a2"
+        }
+      },
+      "after": "0c18175fa1c47778c60372326b4a096fb7a29120f3a0818b6733777b2c190e3f"
+    },
+    "chromium/tests/preference_reply_test.cc": {
+      "header": "H4",
+      "before": "9dd5a54dd064d8ef70186d2be71563f98d6885cc5374e594e970d7716c1f2065",
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "symbols": {
+        "main: preference reply during restart": {
+          "line": 82,
+          "line_sha256": "f1f6eb4c0b0b2d1074363c7b736e5f912ef15fa2157ea61f35bdd134c5823977",
+          "commit": "964eaccc16126288527f04aed543e21b150ca351"
+        }
+      },
+      "after": "ca6324b8a93986fbdea8eba153a749d85a3c9abb5e73950a21ef09657f1b13bc"
+    },
+    "chromium/tests/renderer_publication_fixture.cc": {
+      "header": "H11",
+      "before": "d36c6fc6b09eaff4c8a7b26797aae7df250d7fb0a4a7886353d3ef3722ff3b8b",
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "symbols": {
+        "validate": {
+          "line": 208,
+          "line_sha256": "c9bbc6591a8dd9118d8a2fa4181552720d97158c94f32aac83efee8d26eb1074",
+          "commit": "964eaccc16126288527f04aed543e21b150ca351"
+        },
+        "main: publication fault assertions": {
+          "line": 215,
+          "line_sha256": "8befd8d1a691e977c6af5845e061299ff85606266385975497d3ef1d8e97cebc",
+          "commit": "964eaccc16126288527f04aed543e21b150ca351"
+        }
+      },
+      "after": "1ef98acd882f199daae824d48d06bd1138ee2ac3b8f4656a2668f939f9128a86"
+    },
+    "chromium/tests/session_exit_guard_test.cc": {
+      "header": "H3",
+      "before": "7152600d01b9ba3e65b006261864edd964f2450e7ce2b56a24a5a518502f4608",
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "symbols": {
+        "main: session exit matrix": {
+          "line": 140,
+          "line_sha256": "a48c73ea4660870f500cc5e798a6948d2e5322f499ee4ac4cb805620de056441",
+          "commit": "b455df3a3151605294385d8f18e95f5ecfd64f2b"
+        }
+      },
+      "after": "97e13872c6d760dc3604c3b731e7574fc634bfab40a9fbcc43b755ba046b9660"
+    },
+    "chromium/tests/update_controller_boundaries.h": {
+      "header": "H3",
+      "before": "16afed577f07c32ff3c4bf512c26e74a560864d877213c8e14ff692a29fca4f5",
+      "snapshot": "82ff1134842567e032eb0c1d6a53d63190e8d5a2",
+      "symbols": {
+        "ServiceNetwork::Take": {
+          "line": 86,
+          "line_sha256": "716867dbb5e135b5b769c65bad8c3a5e57ad0a11cce82dc3ba83680b86f2730c",
+          "commit": "82ff1134842567e032eb0c1d6a53d63190e8d5a2"
+        },
+        "ServiceNetwork::Add": {
+          "line": 90,
+          "line_sha256": "a45489466993949fc6d0513b47b89a640bbb3ead831f19d396288c0bbe4cc37d",
+          "commit": "82ff1134842567e032eb0c1d6a53d63190e8d5a2"
+        }
+      },
+      "after": "a9dccafd96943ed45a1ab9517507826ea15dc8732967ed18ee2bd1a2ef072dc2"
+    },
+    "chromium/tests/update_controller_test.cc": {
+      "header": "H3",
+      "before": "9800f7574e886a8330e1ac6b844913529c15e843a8e16609e3ea9b5187efe979",
+      "snapshot": "82ff1134842567e032eb0c1d6a53d63190e8d5a2",
+      "symbols": {
+        "TestChannelIsolation": {
+          "line": 245,
+          "line_sha256": "607ec67ea3386f4d364c9fdf0d5ff2e83d6f8c2c1cfdfc370112921b65361459",
+          "commit": "2a647aff077f061a7aabebe75750d429c09adb4d"
+        },
+        "GuestManualOnlyAndShutdownClears": {
+          "line": 884,
+          "line_sha256": "32c203d571c42dbde38324cc90be07666780bb9c1c8491cd4a809200a3dd0018",
+          "commit": "38be76a6803fb716c0c8b66afe69ef84c74d381e"
+        },
+        "IssueDedup24Hours": {
+          "line": 1019,
+          "line_sha256": "437ec73fc7c174a4006098092c94d78b4848703ac30476a16859c9623e66eda8",
+          "commit": "82ff1134842567e032eb0c1d6a53d63190e8d5a2"
+        },
+        "HighestAmbiguousFallsBack": {
+          "line": 1056,
+          "line_sha256": "45ae414388606aac134d60ad464cfdde5dee4d624ab848989c63e235f499d126",
+          "commit": "82ff1134842567e032eb0c1d6a53d63190e8d5a2"
+        }
+      },
+      "after": "8936b47b47b5266bfe8dd0895904bb6d78827696761df5cd2ac1ef58c9e3a10c"
+    }
+  },
+  "held": {
+    "chromium/embedder/pen_browser_client_extensions.cc": {
+      "header": "H4",
+      "before": "3ca1767a5ad6ccdf3088fff3691f993f103a6de4fa9f6b5a7dda77c276e99d5e",
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "reason": "content-forwarder"
+    },
+    "chromium/embedder/pen_extension_management_delegate.h": {
+      "header": "H4",
+      "before": "3d1d9a9ea8f1bb98df0f6da3dc04dc5da9f0b38d00bc61b0a673e6de553b303f",
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "reason": "interface"
+    },
+    "chromium/embedder/pen_extension_permission_prompt.h": {
+      "header": "H4",
+      "before": "65fa180f2c7ba6720cec398a78e12999a279aa960274388dddb2fc1f0da21488",
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "reason": "interface"
+    },
+    "chromium/embedder/pen_extension_surface.h": {
+      "header": "H4",
+      "before": "3af74d089f71828eebddc292777955903941788d214bde2f02b6a7c9d3f6f97a",
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "reason": "interface"
+    },
+    "chromium/embedder/pen_extension_sync_store.cc": {
+      "header": "H4",
+      "before": "d33bddcd95df1b80863d2402bfa7af3820482ad54fe74a4bcd38ac9b3408b109",
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "reason": "storage-adapter"
+    },
+    "chromium/embedder/pen_extension_sync_store.h": {
+      "header": "H4",
+      "before": "fca5cada59f32c14157dc6e82a50b85cb48c1d0a2b6824561891eb3fea00789b",
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "reason": "interface"
+    },
+    "chromium/embedder/pen_extension_value_store.h": {
+      "header": "H4",
+      "before": "686d6aaf3e2424ca3d2e86825088a3e855581e03d876821bbd110f9cacb6f80b",
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "reason": "interface"
+    },
+    "chromium/embedder/pen_extensions_api.h": {
+      "header": "H4",
+      "before": "34074b5b2062bf1ed2622c7ba3cf62e9b73564f3c896a61d28609aabdc2f90f5",
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "reason": "interface"
+    },
+    "chromium/embedder/pen_extensions_browser_client.h": {
+      "header": "H4",
+      "before": "6edd3e23829b186dd91eb4f34ba70f2eb9f44fc833f742fb8ad113a20fb83407",
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "reason": "interface"
+    },
+    "chromium/embedder/pen_extensions_extra_api.h": {
+      "header": "H4",
+      "before": "e142269774938851bb24dfdb7fb4a8656ec2a098616dcc710920f64438a04f6f",
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "reason": "interface"
+    },
+    "chromium/embedder/pen_extensions_system.h": {
+      "header": "H4",
+      "before": "89e20c1c414f59a2e8e3fb27ae4053eb6fa0c5ef5cb8729adce88183bb7e554a",
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "reason": "interface"
+    },
+    "chromium/embedder/pen_extensions_tab_api.h": {
+      "header": "H3",
+      "before": "683dbea6fc39cf8cc0924a3448e2b5f5cff73c74d66abcbc6e35dc94cc9e910a",
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "reason": "interface"
+    }
+  }
+}

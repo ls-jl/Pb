@@ -81,10 +81,16 @@ class NativeReview(unittest.TestCase):
         expected = {p for p,v in h.bsd_followup()['held'].items() if v=='snapshot'}
         self.assertEqual([len(review[k]) for k in ('files','mixed','held')], [28,19,52])
         self.assertEqual(set(review['files']) | set(review['mixed']) | set(review['held']), expected)
+        later = h.extension_review()
+        eligible = {p for p, row in review['held'].items() if row['reason'] in ('extension','fixture')}
+        self.assertEqual([len(later[k]) for k in ('files','mixed','held')], [9,16,12])
+        self.assertEqual(set(later['files']) | set(later['mixed']) | set(later['held']), eligible)
+        self.assertEqual(later['chromium'], review['chromium'])
         for name in expected:
             source = survey['files'][name]
-            kind = next(k for k in ('files','mixed','held') if name in review[k])
-            row = review[kind][name]
+            batch = later if name in eligible else review
+            kind = next(k for k in ('files','mixed','held') if name in batch[k])
+            row = batch[kind][name]
             self.assertEqual(row['snapshot'], source['introduced'])
             self.assertEqual(row['before'], source['sha256'])
             self.assertEqual(row['header'], source['header'])
@@ -104,7 +110,14 @@ class NativeReview(unittest.TestCase):
             raw = old + data[len(prefix):]
             self.assertEqual(h.sha(raw), row['before'], name)
             for label, evidence in row.get('symbols', {}).items():
-                self.assertIn(label, raw.decode().splitlines()[evidence['line']-1])
+                line = raw.splitlines()[evidence['line']-1]
+                if name in eligible:
+                    self.assertEqual(h.sha(line), evidence['line_sha256'])
+                    self.assertFalse(line.lstrip().startswith(b'#'))
+                    if not label.startswith('main:'):
+                        self.assertIn(label.split('::')[-1].encode(), line)
+                else:
+                    self.assertIn(label.encode(), line)
             for original in (raw, data):
                 self.assertEqual(h.check_file(name, h.reviewed()[name], original), data)
 
@@ -112,8 +125,8 @@ class NativeReview(unittest.TestCase):
         survey=json.loads((h.ROOT/'docs/licensing/chromium-attribution.json').read_bytes())
         import capsule_origin
         retained=set(survey['files'])-set(h.native_review())-capsule_origin.PATHS
-        retained -= set(h.snapshot_review()['mixed'])
-        self.assertEqual(len(retained),123)
+        retained -= set(h.scoped_review())
+        self.assertEqual(len(retained),98)
         for path in retained:
             self.assertEqual(h.sha((h.ROOT/path).read_bytes()),survey['files'][path]['sha256'],path)
 

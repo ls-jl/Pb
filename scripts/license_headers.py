@@ -60,16 +60,38 @@ def snapshot_review():
 
 
 @lru_cache(maxsize=1)
+def extension_review():
+    return json.loads((ROOT/'docs/licensing/bsd-extensions.json').read_bytes())
+
+
+@lru_cache(maxsize=1)
+def scoped_review():
+    prior = snapshot_review()['mixed']
+    later = extension_review()['mixed']
+    if prior.keys() & later.keys():
+        raise ValueError('Duplicate scoped review')
+    return {**prior, **later}
+
+
+@lru_cache(maxsize=1)
 def native_review():
     first = json.loads((ROOT/'docs/licensing/native-bsd-review.json').read_bytes())['files']
     later = bsd_followup()['files']
-    snapshots = snapshot_review()['files']
-    if first.keys() & later.keys() or (first.keys() | later.keys()) & snapshots.keys():
-        raise ValueError('Duplicate native review')
-    return {**first, **later, **snapshots}
+    reviewed = {}
+    for batch in (first, later, snapshot_review()['files'], extension_review()['files']):
+        if reviewed.keys() & batch.keys() or scoped_review().keys() & batch.keys():
+            raise ValueError('Duplicate native review')
+        reviewed.update(batch)
+    return reviewed
 
 
 def chromium_notice(row):
+    if row.get('header') == 'H1':
+        return (b'# Copyright 2026 The Chromium Authors\n'
+                b'# Use of this source code is governed by a BSD-style license that can be\n'
+                b'# found in the LICENSE file.\n')
+    if row.get('header') == 'H11':
+        return b'// Copyright 2026 The Chromium Authors. BSD-style license in ../embedder/LICENSE.\n'
     return b'// Copyright 2026 The Chromium Authors\n' + {
         'H3': b'// Use of this source code is governed by a BSD-style license in LICENSE.\n',
         'H4': (b'// Use of this source code is governed by a BSD-style license that can be\n'
@@ -146,7 +168,7 @@ def scoped_notice(name, row):
 
 
 def snapshot_change(name, raw):
-    row = snapshot_review()['mixed'][name]
+    row = scoped_review()[name]
     original = chromium_notice(row)
     combined = original + scoped_notice(name, row)
     if raw.startswith(combined):
@@ -182,7 +204,7 @@ def split_prefix(name, text):
 
 
 def convert(name, raw, group, *, contributions=False):
-    if name in snapshot_review()['mixed']:
+    if name in scoped_review():
         if group != 'pb-original' or not contributions:
             raise ValueError('Only scoped Pb changes were reviewed: '+name)
         return snapshot_change(name, raw)

@@ -1,4 +1,15 @@
 // Copyright 2026 The Chromium Authors. BSD-style license in ../embedder/LICENSE.
+// 仅限下列位置的 Pb 原创增量，原 BSD 声明及上游代码许可不变。
+// Only original Pb changes at the following locations; upstream BSD terms remain unchanged:
+// validate, main: publication fault assertions
+// Pb-specific modifications only: Copyright (c) 2026 ls-jl.
+// 仅限 ls-jl 的 Pb 原创增量：可选择 GNU AGPL 第 3 版（仅此版本），
+// 或取得相关权利人的单独书面授权，仅限明确授予的范围。
+// 框架模板、第三方材料及测试输入不在此授权范围内，原许可不变。
+// Only these contributions: AGPL-3.0-only OR LicenseRef-Pb-Alternative.
+// Separate written authorization is limited to expressly granted rights.
+// Framework templates, third-party material and test inputs retain their own terms.
+// See LICENSE and LICENSES/Pb-Mali-Linking-Exception-1.0.txt.
 // Real Window publication methods and file writers; scheduling/Views/GPU query
 // boundaries are explicit deterministic fixtures, not a rendered browser.
 #include <algorithm>
