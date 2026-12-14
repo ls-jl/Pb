@@ -24,8 +24,8 @@ inline constexpr char kSystemHeapMarker[]="native-experiment-v1\n";
 inline constexpr char kSystemHeapName[]="pen_system_heap";
 inline constexpr char kSystemHeapSha[]="50ca842ae3bf6e6512609af47d92c4133e4a17e1af7eae384afe63d6e139c22f";
 inline constexpr char kSystemHeapNote[]="28b31ab6e41fc9e4d909f7c84c66e3d99aab7952ef56f40c85acdeaad0fdf2e1";
-inline constexpr char kSystemHeapReceiptSha[]="4c4097d8ffb00d9efb5063ecc630c5a9cd582c85ec8a074b58d771c57a8caa27";
-inline constexpr char kSystemHeapAuditSha[]="206eace4320657e8da1549e3fbc47c5ebc219c9c0ad817c7604c9ced35f31bf7";
+inline constexpr char kSystemHeapReceiptSha[]="6472b6138670759c6475bdc5d49712dc7c8b36b51fc2e56565e62fe447cac2ea";
+inline constexpr char kSystemHeapAuditSha[]="f552c654ddd93271000a75c3342b5d22e1d6c97363d0fe5ec46657395713bf26";
 inline constexpr bool SystemHeapSessionAllowed(bool marked,bool nativeOwner,bool maliExperiment,
     bool stockOwner,bool diagnostics,unsigned long long timeout,bool conflictingOwner,
     bool developmentG29=false) {

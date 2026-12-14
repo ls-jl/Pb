@@ -3623,9 +3623,9 @@
    "group": "pb-original"
   },
   "chromium/runtime/pen-gpu-stock-profile.h": {
-   "after": "595f3ae5c78c06fd0e06fd10621246c99b666ecd5302a3058ed05d8e2318c79a",
-   "before": "9829e044366528cd5c47ff7cf8f59c4c25310c6c25e10a4c40e02e32d938bf3d",
-   "body": "bc10f86326fa74d3072e40dac955504c5fde94b88edb7b046eb17a5f36372ca5",
+   "after": "524dae8839ac22eb4abf136c2a3f739fef338fcaa507700f4ccafaa51c9c82f2",
+   "before": "524dae8839ac22eb4abf136c2a3f739fef338fcaa507700f4ccafaa51c9c82f2",
+   "body": "25bdc075236eb7b87285f96dbf133df43303ea3e1745d2f81f304a2ed9ffea5b",
    "group": "pb-original"
   },
   "chromium/runtime/pen-kernel-419-features.inc": {
@@ -3702,15 +3702,15 @@
    "group": "pb-original"
   },
   "chromium/runtime/pen-system-heap-profile.h": {
-   "after": "57862db6953114497db7f2b4c9d8efb55acaf3179a9ce0743b21aa799de38b2e",
-   "before": "56d17749b704af273599e26af5cbb15f04305eac5d43ec72fa2d71a3dd81693d",
-   "body": "c8ed6cc00187cc3cee65758e5ee1eab723774253a682804364d90143dfd4d8d9",
+   "after": "a956bc7b6c0a2963532c93bb1866a0171774705b6cf9e8f5db5e898298df36a4",
+   "before": "a956bc7b6c0a2963532c93bb1866a0171774705b6cf9e8f5db5e898298df36a4",
+   "body": "4e257486c913188ad269c45df9205ef658a320a051c6a503569513205a0bae40",
    "group": "pb-original"
   },
   "chromium/runtime/pen-system-heap419-profile.h": {
-   "after": "ef709550835941eb4c2a15da813e11bd36c34f2a2b2eab61d788f4eed5ac9a9c",
-   "before": "81d0ee9b5ca6f63f18d2e6128e558055a3ece07af0679d7e086560a225867d28",
-   "body": "292f06e3b26586e70b573adda92c1ef38fd2da188aa1e7f6ba58188271a69083",
+   "after": "9a1b38fbebe7692820c0e40ab34c83580216308ec039994d33ea95400170addb",
+   "before": "9a1b38fbebe7692820c0e40ab34c83580216308ec039994d33ea95400170addb",
+   "body": "c6adf44076e2259263097e6c2cec581e1e6e7f41ee39877c4cf91fa130cf5e98",
    "group": "pb-original"
   },
   "chromium/runtime/pen-update-install-cohort.h": {

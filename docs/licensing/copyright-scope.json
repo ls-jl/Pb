@@ -3828,7 +3828,7 @@
     },
     "chromium/runtime/pen-gpu-stock-profile.h": {
       "group": "pb-original",
-      "sha256": "595f3ae5c78c06fd0e06fd10621246c99b666ecd5302a3058ed05d8e2318c79a"
+      "sha256": "524dae8839ac22eb4abf136c2a3f739fef338fcaa507700f4ccafaa51c9c82f2"
     },
     "chromium/runtime/pen-kernel-419-features.inc": {
       "group": "pb-original",
@@ -3886,11 +3886,11 @@
     },
     "chromium/runtime/pen-system-heap-profile.h": {
       "group": "pb-original",
-      "sha256": "57862db6953114497db7f2b4c9d8efb55acaf3179a9ce0743b21aa799de38b2e"
+      "sha256": "a956bc7b6c0a2963532c93bb1866a0171774705b6cf9e8f5db5e898298df36a4"
     },
     "chromium/runtime/pen-system-heap419-profile.h": {
       "group": "pb-original",
-      "sha256": "ef709550835941eb4c2a15da813e11bd36c34f2a2b2eab61d788f4eed5ac9a9c"
+      "sha256": "9a1b38fbebe7692820c0e40ab34c83580216308ec039994d33ea95400170addb"
     },
     "chromium/runtime/pen-update-install-cohort.h": {
       "group": "pb-original",
@@ -11299,11 +11299,11 @@
     },
     "docs/licensing/header-review.json": {
       "group": "provenance",
-      "sha256": "3fb194cb36d60a7b2516460d8186cf5bab186eb959eb45cd57c2d4c6ac7d3bfb"
+      "sha256": "cc5c9da9accfefdf102c85cfd67a8fc07248c0e28e1221c04fcc661fc0ecc123"
     },
     "docs/licensing/header-revisions.json": {
       "group": "provenance",
-      "sha256": "a680f96c1adbab11962b0850561702b0a6d5c2648144f161415758994ab11c07"
+      "sha256": "d3e7f11112a7c34e1d9085fb45f32dbfbd986d4cfd2ce72f4ce44df315c45896"
     },
     "docs/licensing/header-workflow.md": {
       "group": "documentation",

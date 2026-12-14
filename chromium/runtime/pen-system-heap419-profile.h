@@ -19,8 +19,8 @@ inline constexpr char kSystemHeap419Marker[]="legacy419-owner-v1\n";
 inline constexpr char kSystemHeap419Name[]="pen_system_heap419";
 inline constexpr char kSystemHeap419Sha[]="fecbbd2e1a27234ff66277119c98e3cee3076f1f87219c5727f201e500da3b89";
 inline constexpr char kSystemHeap419Note[]="0e64b8739ada04a4eabed38b70c740b8810070cc543c8b6a318166187fd5dcc3";
-inline constexpr char kSystemHeap419ReceiptSha[]="0d88959199f50693a9fc90cd0ee0316c1daff25f2252d19b8343ca4de00855c8";
-inline constexpr char kSystemHeap419AuditSha[]="5f60cdb978a88bab64c9d14e112eaa5d6594bb52949fc58bd72946db9adf2e7c";
+inline constexpr char kSystemHeap419ReceiptSha[]="efbeee5efbbecc9bde68fc63df7a2b3d6da424d5224f70ba2c09ca8ef01a8821";
+inline constexpr char kSystemHeap419AuditSha[]="1199a2c82256bffbeaf4e0cd3136287f3a66554ae1b60e7d00e9cc5f59ade976";
 enum class SystemHeapKind { Unsupported, V510, V419 };
 inline constexpr SystemHeapKind SelectSystemHeap(std::string_view release,
     std::string_view machine,long pageSize,bool legacy419) {

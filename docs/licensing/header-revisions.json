@@ -101,9 +101,21 @@
    "after": "a55ed4e0f7f072e361c72bdebf50083e6a7b5f5810c64e0b357ff0ed1e86f796",
    "before": null
   },
+  "chromium/runtime/pen-gpu-stock-profile.h": {
+   "after": "524dae8839ac22eb4abf136c2a3f739fef338fcaa507700f4ccafaa51c9c82f2",
+   "before": "595f3ae5c78c06fd0e06fd10621246c99b666ecd5302a3058ed05d8e2318c79a"
+  },
   "chromium/runtime/pen-launch-diag.cc": {
    "after": "a5f90f6e92e34cb9c82dace9c4d4e19f5d55db0cde87990138fd8ed75e68e15b",
    "before": "cc286d1d7010862098c2a328ec94e7e5ed0138d0863022e35785bf5a06d92f53"
+  },
+  "chromium/runtime/pen-system-heap-profile.h": {
+   "after": "a956bc7b6c0a2963532c93bb1866a0171774705b6cf9e8f5db5e898298df36a4",
+   "before": "57862db6953114497db7f2b4c9d8efb55acaf3179a9ce0743b21aa799de38b2e"
+  },
+  "chromium/runtime/pen-system-heap419-profile.h": {
+   "after": "9a1b38fbebe7692820c0e40ab34c83580216308ec039994d33ea95400170addb",
+   "before": "ef709550835941eb4c2a15da813e11bd36c34f2a2b2eab61d788f4eed5ac9a9c"
   },
   "chromium/shared/pen-run-evidence.h": {
    "after": "f9601bbe5393ad0f1343ab9f79d3ee8f1adbc21ad92997fccb40b125d310b945",
