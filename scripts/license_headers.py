@@ -55,21 +55,31 @@ def bsd_followup():
 
 
 @lru_cache(maxsize=1)
+def snapshot_review():
+    return json.loads((ROOT/'docs/licensing/bsd-snapshots.json').read_bytes())
+
+
+@lru_cache(maxsize=1)
 def native_review():
     first = json.loads((ROOT/'docs/licensing/native-bsd-review.json').read_bytes())['files']
     later = bsd_followup()['files']
-    if first.keys() & later.keys():
+    snapshots = snapshot_review()['files']
+    if first.keys() & later.keys() or (first.keys() | later.keys()) & snapshots.keys():
         raise ValueError('Duplicate native review')
-    return {**first, **later}
+    return {**first, **later, **snapshots}
 
 
-def native_header_change(name, raw):
-    row = native_review()[name]
-    old = b'// Copyright 2026 The Chromium Authors\n' + {
+def chromium_notice(row):
+    return b'// Copyright 2026 The Chromium Authors\n' + {
         'H3': b'// Use of this source code is governed by a BSD-style license in LICENSE.\n',
         'H4': (b'// Use of this source code is governed by a BSD-style license that can be\n'
                b'// found in the LICENSE file.\n'),
     }[row.get('header', 'H3')]
+
+
+def native_header_change(name, raw):
+    row = native_review()[name]
+    old = chromium_notice(row)
     new = header(name).encode()
     if sha(raw) == row['before'] and raw.startswith(old):
         body = raw[len(old):]
@@ -128,6 +138,27 @@ def contribution_header(name):
     return ''.join(style(name)+' '+line+'\n' for line in lines)
 
 
+def scoped_notice(name, row):
+    scope = ', '.join(row['symbols'])
+    return ('// 仅限下列位置的 Pb 原创增量，原 BSD 声明及上游代码许可不变。\n'
+            '// Only original Pb changes at the following locations; upstream BSD terms remain unchanged:\n'
+            '// ' + scope + '\n' + contribution_header(name)).encode()
+
+
+def snapshot_change(name, raw):
+    row = snapshot_review()['mixed'][name]
+    original = chromium_notice(row)
+    combined = original + scoped_notice(name, row)
+    if raw.startswith(combined):
+        raw = original + raw[len(combined):]
+    if not raw.startswith(original) or sha(raw) != row['before']:
+        raise ValueError('Unreviewed mixed input: '+name)
+    result = combined + raw[len(original):]
+    if sha(result) != row['after']:
+        raise ValueError('Unexpected scoped attribution: '+name)
+    return result, sha(raw)
+
+
 def split_prefix(name, text):
     prefix = ''
     if text.startswith('\ufeff'):
@@ -151,6 +182,10 @@ def split_prefix(name, text):
 
 
 def convert(name, raw, group, *, contributions=False):
+    if name in snapshot_review()['mixed']:
+        if group != 'pb-original' or not contributions:
+            raise ValueError('Only scoped Pb changes were reviewed: '+name)
+        return snapshot_change(name, raw)
     if name in native_review():
         if group != 'pb-original' or contributions:
             raise ValueError('Invalid native scope: '+name)

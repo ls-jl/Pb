@@ -133,7 +133,10 @@ class ProfileTests(unittest.TestCase):
         reviewed=json.loads((root.parent/'docs/licensing/header-review.json').read_bytes())['files']
         native=json.loads((root.parent/'docs/licensing/native-bsd-review.json').read_bytes())['files']
         later=json.loads((root.parent/'docs/licensing/bsd-followup.json').read_bytes())['files']
-        changes={v['before']:v['after'] for n,v in reviewed.items() if n not in native and n not in later}
+        snapshot=json.loads((root.parent/'docs/licensing/bsd-snapshots.json').read_bytes())
+        latest={**snapshot['files'], **snapshot['mixed']}
+        changes={v['before']:v['after'] for n,v in reviewed.items()
+                 if n not in native and n not in later and n not in latest}
         self.assertEqual(bilingual['source_files'],{
             k:changes.get(v,v) if k.startswith('pen_browser/') else v
             for k,v in profile['source_files'].items()})
@@ -149,6 +152,15 @@ class ProfileTests(unittest.TestCase):
         for name in expected.keys() & updates.keys():
             self.assertEqual(expected[name],updates[name]['before'])
             expected[name]=updates[name]['after']
+        self.assertEqual(profile,dict(prior,source_files=expected))
+        prior=profile
+        profile=json.loads((root/'licenses/engine-metadata-d309-bsd-snapshots.json').read_text())
+        expected=prior['source_files'].copy()
+        for path,row in latest.items():
+            name=path.replace('chromium/embedder/','pen_browser/')
+            if name in expected:
+                self.assertEqual(expected[name],row['before'])
+                expected[name]=row['after']
         self.assertEqual(profile,dict(prior,source_files=expected))
         owned={name:digest for name,digest in profile['source_files'].items() if name.startswith('pen_browser/')}
         self.assertTrue(set(previous['source_files']) <= set(profile['source_files']))

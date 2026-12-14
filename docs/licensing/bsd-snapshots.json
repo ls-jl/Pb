@@ -1,0 +1,1048 @@
+{
+  "baseline": "2932eeac0d3dde7b4b5db29c18ee00d49bbf55c6",
+  "chromium": "d3091a1912a6669eb7bf4afac17352c9c314b04d",
+  "legacy": "f6d34dd2a753fc40a74e61ed753ddbc6ebc49f1e",
+  "files": {
+    "chromium/embedder/pen_browser_store.cc": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "3b8aedd186e177cc610737f044b4240d658a91ff",
+      "legacy_start": "f49429653599ae9e20b218fe20b5ccbdd0631c46",
+      "legacy_blob": "3b8aedd186e177cc610737f044b4240d658a91ff",
+      "header": "H4",
+      "before": "3a183add0e0b03c458047a4abc9e41886bcb81a6657d7836827baea57c54b90b",
+      "basis": "store",
+      "body": "a9866df58d7fd3ac663ae56b74672e73c76487a345bcc323c29ccdae31e6da51",
+      "after": "ce2df9d0a49fe4e0afdb32c6d627e37bc311c8fe94db83f0e7dd45c3a23c9830"
+    },
+    "chromium/embedder/pen_browser_store.h": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "fc1edcbcaaf2b87c11506dc5d0504167ad3a20c8",
+      "legacy_start": "f49429653599ae9e20b218fe20b5ccbdd0631c46",
+      "legacy_blob": "fc1edcbcaaf2b87c11506dc5d0504167ad3a20c8",
+      "header": "H4",
+      "before": "f87c402aee1a4b26829c8c98d69ec21d6bf59da00e28378c4077dd3634ae3b59",
+      "basis": "store",
+      "body": "91f91f277068598c2722b7d39a12a395f344e3577bb0d06012b7223f5cd5798d",
+      "after": "3b33602901fe2c151cc82573b2cc03bf2258481130917fe091652117beb3b24d"
+    },
+    "chromium/embedder/pen_camera_orientation.h": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "4d9619cdca6329615c67c7ec29c1ad8a2b4c5c84",
+      "header": "H3",
+      "before": "8379dbbd530987194882ab0a7e8ed3e7c3a491d9b73f7d7ffa83b0e1a3feb5b8",
+      "basis": "camera",
+      "body": "dfd51513c4529907aa6b7d63bae7f161b37d3a859c28c935614ba29bfa00050c",
+      "after": "0bb099b58cf618728db1b653141993ee64381091bbd7ee2210f0753eb48f788c"
+    },
+    "chromium/embedder/pen_capture_prompt.cc": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "75e624bb8e756613fe0def1452849a08cac0b64a",
+      "legacy_start": "e0797dc04edf1c6409a0f96635a04e4ff0eb940a",
+      "legacy_blob": "75e624bb8e756613fe0def1452849a08cac0b64a",
+      "header": "H3",
+      "before": "9df07db3feb4fe917d7a418c5469b7df95427faee7b38f229ba92bdf3fb19540",
+      "basis": "dialog",
+      "body": "161929684b6c22b9f9bac240667e2e6eb6856ac4257878aa3c404ee2e80e01d5",
+      "after": "72b5ea042bbfe4ef6d6a8b16f3e1d1f667a9aa3ce9f6297e415167144017d180"
+    },
+    "chromium/embedder/pen_capture_prompt.h": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "c4359ead1f77d768dfe8afd264ccce05e06cba99",
+      "legacy_start": "e0797dc04edf1c6409a0f96635a04e4ff0eb940a",
+      "legacy_blob": "c4359ead1f77d768dfe8afd264ccce05e06cba99",
+      "header": "H3",
+      "before": "b79ff885c5657f3dd1d5006b21a4470e38a72a6a89d4aee087320d5885cdbec6",
+      "basis": "dialog",
+      "body": "fcbaae66f3835327f9f4c59a8146f806e66411294a43d7c42d15019feae073ef",
+      "after": "36b4b676f14f3ae7e637e2e5118d024a5e66387c7d5cc99526b60cf376f1e507"
+    },
+    "chromium/embedder/pen_chrome_controls.cc": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "55afe515fe599282bdcf33b31634dbeb9c862c47",
+      "legacy_start": "21de27d7e5d870739cab1e2e2b10d78c9b0a3b21",
+      "legacy_blob": "55afe515fe599282bdcf33b31634dbeb9c862c47",
+      "header": "H4",
+      "before": "2ff38e5b894a6abb4d6aec5fa10a9cfeea2d34a4f62f999badc061adb0cbacf7",
+      "basis": "ui",
+      "body": "80683e004e7d32bdefd497bed1308d917e155bde2fff1818bea5c383073041b7",
+      "after": "e4f185a79c436a30ca0b53cbc5e04c2aa0968b6f82af8e6a4771b90c5f1ddba8"
+    },
+    "chromium/embedder/pen_chrome_controls.h": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "4e81d7cd38fe7a46a152519a7dc430b35dab29cd",
+      "legacy_start": "21de27d7e5d870739cab1e2e2b10d78c9b0a3b21",
+      "legacy_blob": "4e81d7cd38fe7a46a152519a7dc430b35dab29cd",
+      "header": "H4",
+      "before": "1fc3ab116376394234623e29ed8d2afe7d25dc62986c26d39e6d6ff52f7cbce2",
+      "basis": "ui",
+      "body": "875118627abf30e59356ed9ac4ee3546ca168c4ae612d7366d50ddca32120bad",
+      "after": "a0e31b4885bc21b49a45b6e2ba6015cd6f040e1a2a6443544b1e19fa05564965"
+    },
+    "chromium/embedder/pen_diagnostics.h": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "206cdf80706886780e1cd802b2d8e11d80fdd60c",
+      "header": "H4",
+      "before": "56496cd8478d70e3c1973f4141ea181825b07e8f486cfb8f0c3c653b073ab2d9",
+      "basis": "diagnostics",
+      "body": "212e629044dca6cf5f1c12fc0a5274dc02ccbc632009ac4666dbf3af74701f44",
+      "after": "04036baecbd22cb0f98a2564a0b198c4a5a23197039bc2ebdf71da9d4d2263f3"
+    },
+    "chromium/embedder/pen_exit.cc": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "8e71cf9d23d28fc1bfde641c1881bd6fd33823b7",
+      "legacy_start": "21de27d7e5d870739cab1e2e2b10d78c9b0a3b21",
+      "legacy_blob": "8e71cf9d23d28fc1bfde641c1881bd6fd33823b7",
+      "header": "H4",
+      "before": "9e755a26387ff37de8191938b6cbcf5c619838b1ceeb2d460c31938c2db5df87",
+      "basis": "exit",
+      "body": "4aab3a284eb1642f0ce0f4f7255d3b042dab9d778d6b1ae583c52793ee6289cd",
+      "after": "5704f01469c0a3eacb2aeb794a7ec231f21ee38e3c45a297d58815af6c590cf6"
+    },
+    "chromium/embedder/pen_exit.h": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "d0787982f75abdc02a4a44405dd868d6fe0de182",
+      "legacy_start": "21de27d7e5d870739cab1e2e2b10d78c9b0a3b21",
+      "legacy_blob": "d0787982f75abdc02a4a44405dd868d6fe0de182",
+      "header": "H4",
+      "before": "f76776bfc170534057375c1d043e3eb1eef5e2c7bdb681c121d7bcbd8cca6943",
+      "basis": "exit",
+      "body": "0bd51f7c1a78fe58692647ae0e7a798077300ac7d852342441252a70c78277bc",
+      "after": "a987a6ae507212c007eb2544dbedb2377c8bfa291ce3f7aa60e56baa1b56a9f0"
+    },
+    "chromium/embedder/pen_overflow_paging.h": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "88ce98642174bbafe86604ddce5a3aaa51ca17f6",
+      "legacy_start": "c3611f2c80abe215e656b2930e0a53635f695474",
+      "legacy_blob": "88ce98642174bbafe86604ddce5a3aaa51ca17f6",
+      "header": "H3",
+      "before": "7f2ce8bea2db57d09af37101c7922d5c943c33d28d2b584f9cbbd76feb2fb36f",
+      "basis": "ui",
+      "body": "41e3356759f7ff2fe3ff758444e13dfcc38a6a3685c1bd9e4c42183fe6088a9b",
+      "after": "94b411c7775a167680a5cf27e8bad14f110ce3d07312c0d0f61544810989c7f3"
+    },
+    "chromium/embedder/pen_preferences.cc": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "938fa5767c20ae272e7617514b32db9b3428fc62",
+      "legacy_start": "21de27d7e5d870739cab1e2e2b10d78c9b0a3b21",
+      "legacy_blob": "938fa5767c20ae272e7617514b32db9b3428fc62",
+      "header": "H4",
+      "before": "d31b279af4cc2003c594a5d8f48f860c69142e9ae5d649c241879b36e1729602",
+      "basis": "prefs",
+      "body": "51908607dae37063536dc118450d5697f43f7463f3c4531ee970bc1d221e5bfa",
+      "after": "1b93045c3f03a3bdff0373167e646d2c18cb695418550fd430e6991072ab12ca"
+    },
+    "chromium/embedder/pen_preferences.h": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "033525bfd99c83bc45c4be677a802678ce27ce13",
+      "legacy_start": "21de27d7e5d870739cab1e2e2b10d78c9b0a3b21",
+      "legacy_blob": "033525bfd99c83bc45c4be677a802678ce27ce13",
+      "header": "H4",
+      "before": "214a736cfc9523e97d67d78a8dee8d8b2f44e049509d335ae9becb4d62d24135",
+      "basis": "prefs",
+      "body": "6c70fa0f3ae8ee9735f35bbcd6fb35fc9a232a0d0a6d935d84adcec8441968c1",
+      "after": "0793558730c5122285254c31e9135cc71cc891c303cd56bbc0e9532c534421cc"
+    },
+    "chromium/embedder/pen_state_main.cc": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "8ad583350c03bc2ceb0946cd5e915300af27e048",
+      "legacy_start": "21de27d7e5d870739cab1e2e2b10d78c9b0a3b21",
+      "legacy_blob": "8ad583350c03bc2ceb0946cd5e915300af27e048",
+      "header": "H4",
+      "before": "a4e1fe7a26f6e35f9515704ff04a81c73f4d81034eee20f456a84b842a385135",
+      "basis": "prefs",
+      "body": "2a6b067fbf7275d4aee8baac3e5cc2fa0ca66c788c4e7f4f2a1c5a7ab79d0555",
+      "after": "fcd4ff3486b553f608c076edb1334224d65f6ab09b470327cb8d50398f19012a"
+    },
+    "chromium/embedder/pen_strings.cc": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "574161c4ee8d5efa31f9c2aa1954926a8111b927",
+      "legacy_start": "21de27d7e5d870739cab1e2e2b10d78c9b0a3b21",
+      "legacy_blob": "574161c4ee8d5efa31f9c2aa1954926a8111b927",
+      "header": "H4",
+      "before": "78a544e1df3670236266e0bae93e5802c67052782e6ce3068a040f59ab4e5cc6",
+      "basis": "prefs",
+      "body": "d129aa865d0efeaf64aba5fba1950485a16057a95b65075ed36fcee8f1834646",
+      "after": "7fd8a8afb82c9d607d53b052dfe07368c2b78317a6eb8b81a9301885ccf418c4"
+    },
+    "chromium/embedder/pen_strings.h": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "757994cbe3d4258bdae763438fa86a519b7e82bb",
+      "legacy_start": "21de27d7e5d870739cab1e2e2b10d78c9b0a3b21",
+      "legacy_blob": "757994cbe3d4258bdae763438fa86a519b7e82bb",
+      "header": "H4",
+      "before": "4df1bebef8836234ce1a6c907e63da71d481d288c0272a2f137c5818d8462f33",
+      "basis": "prefs",
+      "body": "79dcd5dd451b761546f630ea3b25c31f5bcc92f3ee8c5bd3433a0b552d877082",
+      "after": "f2acfc2d363d9e41097e21e5b8f7f22bfd6824952e34bc05795dc0766226c55a"
+    },
+    "chromium/embedder/pen_ui_geometry.h": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "f77f0d8846d48da3077587c5f0d45e8ab6b3d686",
+      "legacy_start": "f49429653599ae9e20b218fe20b5ccbdd0631c46",
+      "legacy_blob": "f77f0d8846d48da3077587c5f0d45e8ab6b3d686",
+      "header": "H4",
+      "before": "1fd71e37c568d79b8171db572f6cc6dfd30df01c559f13843e2a8a7250052439",
+      "basis": "ui",
+      "body": "ffde50d268c63cf1aec189d125f489a72d81cd10b4ec82f839ea95b0875d67b2",
+      "after": "88db651199fe75d0c43beae6c5a894e47d158896128131b5f7d35a6a2e707f78"
+    },
+    "chromium/embedder/pen_ui_model.h": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "9f9a315047f5de4e79041cecf3e877990faa3eb6",
+      "legacy_start": "21de27d7e5d870739cab1e2e2b10d78c9b0a3b21",
+      "legacy_blob": "9f9a315047f5de4e79041cecf3e877990faa3eb6",
+      "header": "H4",
+      "before": "03c385e71960575521c353081da8336eae5805a0973396f305a0cfd51db7aaca",
+      "basis": "prefs",
+      "body": "67df422950dc6f0a16daa4e304a8a1c24d68601e60d9fd2ab674cd0c9113cf31",
+      "after": "12231752b10488926b5db04d4ce3d17ecbb564c94e2438fe269decac27238828"
+    },
+    "chromium/embedder/pen_update_model.cc": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "19e62f9b64294a20708183e7f15b22734c20a918",
+      "header": "H4",
+      "before": "2c84648997806c2bc017477236b97982d9acb37f59c00de5e1db66d24eb2b0a1",
+      "basis": "ota",
+      "body": "50ef5bd2e76a5f499bc76875638b238263ba9595389a9108a1be7d8bc05ed96d",
+      "after": "e0650c4d6bdc34001c652d7f829ceed57e1b8e222261a661e32f0192358ff6b3"
+    },
+    "chromium/embedder/pen_update_model.h": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "ada1c3a25071d9e65529d6cbfd2d4ab159c7d9c5",
+      "header": "H4",
+      "before": "831ad0ba8be7f78714098e28eaedd4ecdf44ebc2a82d71c4999a747d134cb23f",
+      "basis": "ota",
+      "body": "cec9e2379ece22d6f4463e6783efb6bad77189fc3a6c72cf43489d64bd5ad43e",
+      "after": "9f4cbf5ebdc59754109556785cd7608c948206607b61ed8ebb3d68bd99d22015"
+    },
+    "chromium/embedder/pen_update_resume.cc": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "21ffac0d1a30c4885c63f5253db2c0f240c7690b",
+      "header": "H3",
+      "before": "21ab9c9911be26d332e7d0fbb4ede11c2de3cdb52960f1c8ebe269045041227b",
+      "basis": "ota",
+      "body": "3c14d881176613ca335a69ee9d42961f2cbc24633181a84d1d241359e60d420b",
+      "after": "1840691bb52f61bb6409d212b903febc122b2c877d767b867e0540e77ca131c5"
+    },
+    "chromium/embedder/pen_update_resume.h": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "304c6814adc4fa6568956e3e3b9300756faed616",
+      "header": "H3",
+      "before": "eec55f2961993165528b08cce26e394ff2ad178639ba6b3b129f9c07f3c2ee65",
+      "basis": "ota",
+      "body": "01c225313fa2eff9d86630b6a2868ea47fbf5e8fd6ecd2dcbdcbb92dfcdb66f2",
+      "after": "b6a7e8b149fd186d793311bb13fb1a3c462d863abe167cf2a15140a806d794cf"
+    },
+    "chromium/embedder/pen_update_sources.cc": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "559ff151128f3b14ea376eea09f53ad0e3e5231e",
+      "header": "H4",
+      "before": "fc35f964b8528736edbd953fc0756851ac02e005382f4e9b07cd1e578276e0c6",
+      "basis": "ota",
+      "body": "d64c8485a57546cb38c0f0998a10195fcb8750d473acf8bf47ce5889f04688e1",
+      "after": "b65404e9639ca8f0c74ceb1fab4416f444bbec9ef660076686ffc1aa3ce7577b"
+    },
+    "chromium/embedder/pen_update_sources.h": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "a6b254d5fe860361f904de3dafa602a64a0f19c8",
+      "header": "H4",
+      "before": "8ba4075545c7984f9cd1d17dd962099cf66e167535d360e91088809fa675709e",
+      "basis": "ota",
+      "body": "399d390a205f29e7b37d97e69a6d243d7dbfb99b399c378c1ff026610373a24a",
+      "after": "6a2014f5434ce49fc31f691a033d7a1b2fff0631d305667a9fc7373b11c75cfb"
+    },
+    "chromium/embedder/pen_web_dialog_state.h": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "3c86c72aa46c3719ee4a4f3bc2945f4e9ca2a8f5",
+      "legacy_start": "87ed3971db78c2ef213028817a0bff00f86a3b7d",
+      "legacy_blob": "3c86c72aa46c3719ee4a4f3bc2945f4e9ca2a8f5",
+      "header": "H3",
+      "before": "ca7f77ce9ac2d5f41e08ad7ca5070adb6096519d1d79b0b25d1fe2780deec4c9",
+      "basis": "dialog",
+      "body": "5da46c4b6fa7bb58548fd92055505c7162264650401313a7c66e6520a90373f7",
+      "after": "03fb6215a18eb3e58345b0496a6f50bb12efab649754cd69f641b8068a491df2"
+    },
+    "chromium/embedder/pen_window_renderer.cc": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "d26a7cc50bbc4203be7381f0eef22847cb3abdd5",
+      "legacy_start": "606e78a5d9474cd52ffcda5065eeb6b4921dbc07",
+      "legacy_blob": "d26a7cc50bbc4203be7381f0eef22847cb3abdd5",
+      "header": "H3",
+      "before": "47f828feda129ad3cbc5f60c53f61c1787f9b952a4f035b3035cf3a4fc1bf1b4",
+      "basis": "exit",
+      "body": "4541d78d6711a01b372a57f0bda0b4d3d43a6a6543b8a7f6b1843b58447df728",
+      "after": "c37d8b6c6718b7e7b3789826a2361efb07d5cce1c7dcd6254326a805181211cc"
+    },
+    "chromium/tests/browser_shutdown_budget_test.cc": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "be4528a8d44f50d9c7097d233fab043e66af9eba",
+      "legacy_start": "4f99daf0d115c3b5c37ac7873703bcba221c9c91",
+      "legacy_blob": "be4528a8d44f50d9c7097d233fab043e66af9eba",
+      "header": "H4",
+      "before": "6ea7354a27e3c89cdcb535e29b2e969ea71adea3c6cfb7075c13708bda85d2eb",
+      "basis": "store",
+      "body": "2309dfe36da1b757d0502fcd035f7816393bb97e4736a90adf6118642a13c533",
+      "after": "ac50a674ded54f6f18d73a4ad5eddb3a08108bb767d40f6f750751f3a97e5380"
+    },
+    "chromium/tests/pen_diagnostics_unittest.cc": {
+      "snapshot": "82ff1134842567e032eb0c1d6a53d63190e8d5a2",
+      "import_blob": "4ae6277cf4112e5c4e1840d64aee07d34545ce9f",
+      "header": "H4",
+      "before": "b50bd672cbe78637fe1420272bf56afade92ec9d83f192b3507d30c6bb9d9385",
+      "basis": "diagnostics",
+      "body": "2e95ed49467c3c4193b5b766a2df70c1875c115c7b72d7da8ebc06fc06de8318",
+      "after": "e4f29737ac4bdeddfeb32108210c5a0d843efa2983373752c6e9c29e34a7b49a"
+    }
+  },
+  "mixed": {
+    "chromium/embedder/pen_browser_client.cc": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "c740c975367f93764f6dd2195483e9dbe5159b7d",
+      "legacy_start": "894c0c04a1b1451df9c6c3c4d5cf6980090bbe2c",
+      "legacy_blob": "c740c975367f93764f6dd2195483e9dbe5159b7d",
+      "header": "H4",
+      "before": "541e07971f751a5d4f26a071636aca51889537d4fb6821f40122fdc2c30755e4",
+      "symbols": {
+        "CameraStreamMirrorSource": {
+          "line": 50,
+          "commit": "47c5942604108e143674ebe816d4225927c4ad07"
+        },
+        "BrowserClient::SetShaderCacheRoot": {
+          "line": 180,
+          "commit": "964eaccc16126288527f04aed543e21b150ca351"
+        },
+        "BrowserClient::ShaderCacheDirectory": {
+          "line": 186,
+          "commit": "964eaccc16126288527f04aed543e21b150ca351"
+        }
+      },
+      "after": "a22356aec8ff48574bd51fa4dde4dd229c133cafc4c3491b9926f86ae46f8904"
+    },
+    "chromium/embedder/pen_browser_context.cc": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "73641a7243a6c657c30cefcafdd7539677ea8e46",
+      "legacy_start": "894c0c04a1b1451df9c6c3c4d5cf6980090bbe2c",
+      "legacy_blob": "73641a7243a6c657c30cefcafdd7539677ea8e46",
+      "header": "H4",
+      "before": "0a3d52a186543ad9ee23b741a97239a0f5563885ba26564ebfb6c699aa762004",
+      "symbols": {
+        "BrowserContext::ConfigureProxy": {
+          "line": 175,
+          "commit": "355d6bbd36350ee1e0dfa3963b374a01be73f589"
+        },
+        "BrowserContext::ApplyNetworkPreferences": {
+          "line": 181,
+          "commit": "964eaccc16126288527f04aed543e21b150ca351"
+        }
+      },
+      "after": "38778a36cb2565973bd2db5381a8bb44bd726b9841e843aef45eb8c6faf122b4"
+    },
+    "chromium/embedder/pen_browser_main_parts.cc": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "3a20564d003ffc5a0ae8dd87ecae1ab373846640",
+      "legacy_start": "894c0c04a1b1451df9c6c3c4d5cf6980090bbe2c",
+      "legacy_blob": "3a20564d003ffc5a0ae8dd87ecae1ab373846640",
+      "header": "H4",
+      "before": "c0769e17dba2746d43d1ee40728b493d19d340989a6f983e316733f325fa9d3a",
+      "symbols": {
+        "BrowserMainParts::PrepareStartupState": {
+          "line": 97,
+          "commit": "964eaccc16126288527f04aed543e21b150ca351"
+        }
+      },
+      "after": "142327e72851542bf9b7f456eb8bd73eaf00010a6ac7053ec1380f01abd0ad71"
+    },
+    "chromium/embedder/pen_capture_permissions.cc": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "49cb3fac92deccd9deac55128099055328c9bd60",
+      "legacy_start": "e0797dc04edf1c6409a0f96635a04e4ff0eb940a",
+      "legacy_blob": "49cb3fac92deccd9deac55128099055328c9bd60",
+      "header": "H3",
+      "before": "b64a9d9a657cc6dfb66b3aee700e6dc453594ec7c2719943173e61d948f347be",
+      "symbols": {
+        "CapturePermissions::RevokeDocument": {
+          "line": 107,
+          "commit": "964eaccc16126288527f04aed543e21b150ca351"
+        },
+        "CapturePermissions::PromptComplete": {
+          "line": 244,
+          "commit": "47c5942604108e143674ebe816d4225927c4ad07"
+        }
+      },
+      "after": "041f6bd2c4d32f511f5425344225fd77d251ef552f0dd83ac84409bb69111f8f"
+    },
+    "chromium/embedder/pen_diagnostics.cc": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "e5bb71bf44d9c8325a0841ce4305daae663ff7bf",
+      "header": "H4",
+      "before": "1263e70536bafcac13029b72f23a91b592b1f0495b895bd75af04232e70d6271",
+      "symbols": {
+        "BuildDeviceReport": {
+          "line": 952,
+          "commit": "47c5942604108e143674ebe816d4225927c4ad07"
+        },
+        "BuildServerIssueReport": {
+          "line": 963,
+          "commit": "47c5942604108e143674ebe816d4225927c4ad07"
+        },
+        "DiagnosticsQueue::ClearGuestReports": {
+          "line": 1324,
+          "commit": "47c5942604108e143674ebe816d4225927c4ad07"
+        }
+      },
+      "after": "e336b7d17dab16922275a3975108d3e4a9c143b08f38a8a58525816e0eca2b1b"
+    },
+    "chromium/embedder/pen_extensions_system.cc": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "f587adfd16f196c14527cb0fb61ec2c12f7d8b37",
+      "header": "H4",
+      "before": "dffe7736fe5dd60886945ef5a568bbd44cfaf8f595255bfbdb169d6b41e2f650",
+      "symbols": {
+        "RetireGuestDirectory": {
+          "line": 723,
+          "commit": "47c5942604108e143674ebe816d4225927c4ad07"
+        }
+      },
+      "after": "af3124999c1d8487bf1651dc269d01d85a32d07720150a8a6680374d32cd5aa0"
+    },
+    "chromium/embedder/pen_main.cc": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "6f09771c0fdbbc9a6634faf5d01cca51f27c8735",
+      "legacy_start": "894c0c04a1b1451df9c6c3c4d5cf6980090bbe2c",
+      "legacy_blob": "6f09771c0fdbbc9a6634faf5d01cca51f27c8735",
+      "header": "H4",
+      "before": "6f8954314195105e12669dfb0a4743e9086c60562826755ae50bd3a336127b38",
+      "symbols": {
+        "pen::RequestedExitCode()": {
+          "line": 14,
+          "commit": "964eaccc16126288527f04aed543e21b150ca351"
+        }
+      },
+      "after": "1743ad64d39718804cd9dd4815e79375d0da759ea56c4444b7de2f82a5317991"
+    },
+    "chromium/embedder/pen_native_keyboard.cc": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "60726e94a5b392c9812fe21eacd31db0fdb0ef77",
+      "legacy_start": "649c7f670d3f79362bd02dc6a08e2ff8b1076a65",
+      "legacy_blob": "60726e94a5b392c9812fe21eacd31db0fdb0ef77",
+      "header": "H4",
+      "before": "369ffc1807cf1137351402315fb8f930eefbcda06c2cd3bbb5846a75a59bc679",
+      "symbols": {
+        "NativeKeyboard::OpenSystem": {
+          "line": 365,
+          "commit": "47c5942604108e143674ebe816d4225927c4ad07"
+        },
+        "NativeKeyboard::OnReply": {
+          "line": 488,
+          "commit": "964eaccc16126288527f04aed543e21b150ca351"
+        },
+        "NativeKeyboard::EndSystem": {
+          "line": 630,
+          "commit": "47c5942604108e143674ebe816d4225927c4ad07"
+        }
+      },
+      "after": "8376e296d0dd1cbc36797757d964921869f6835683e2bbc2895c71ef835a715f"
+    },
+    "chromium/embedder/pen_service_network.cc": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "d0a64ee3ac5b2beecfec026da615ef0b4e260967",
+      "header": "H3",
+      "before": "8e22d520f256e80c62f4d97d5bc09bcc6d204922513654c9ef40c4b54f98867b",
+      "symbols": {
+        "ServiceNetwork::ResolveUpdateServers": {
+          "line": 162,
+          "commit": "47c5942604108e143674ebe816d4225927c4ad07"
+        },
+        "ServiceNetwork::ServersResolved": {
+          "line": 177,
+          "commit": "47c5942604108e143674ebe816d4225927c4ad07"
+        }
+      },
+      "after": "c64353bd11d170f8fba89263b9f6c83ee61e14d992fcdf32b9b7483bc098c234"
+    },
+    "chromium/embedder/pen_tab_lifecycle.cc": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "d327c79dfad1a1aa7fa3dd94acdfc5308325d824",
+      "legacy_start": "bd18fb4347a789364f682f0fb716be84bb009b3a",
+      "legacy_blob": "d327c79dfad1a1aa7fa3dd94acdfc5308325d824",
+      "header": "H3",
+      "before": "e7f3bb5aaf85c875e321a73ad448644fd5f179412f811a5c9089936602db4645",
+      "symbols": {
+        "Window::ArmDeferredPopup": {
+          "line": 35,
+          "commit": "086b317faf49c578a16c81209b4a9c38f1e6dd24"
+        },
+        "Window::CancelDeferredPopup": {
+          "line": 91,
+          "commit": "086b317faf49c578a16c81209b4a9c38f1e6dd24"
+        },
+        "Window::PresentDeferredPopup": {
+          "line": 101,
+          "commit": "086b317faf49c578a16c81209b4a9c38f1e6dd24"
+        }
+      },
+      "after": "ded5000c1c4ea5bc6790413e8723060275e753d4d64d4f99611c56ff3070236c"
+    },
+    "chromium/embedder/pen_update_archive.cc": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "91fbc300945c1a0ed32f1fe5978c38a8cf82c703",
+      "header": "H4",
+      "before": "4620c58eab7384f39dd539ef4596a5d75c3686c75be7ee7c5b1d4808d30f2514",
+      "symbols": {
+        "BoundSources": {
+          "line": 232,
+          "commit": "47c5942604108e143674ebe816d4225927c4ad07"
+        },
+        "Arm64Module": {
+          "line": 287,
+          "commit": "47c5942604108e143674ebe816d4225927c4ad07"
+        },
+        "ForbiddenRuntime": {
+          "line": 300,
+          "commit": "47c5942604108e143674ebe816d4225927c4ad07"
+        }
+      },
+      "after": "b48e0496178655484d0cf813e0b100030931eace875a31d47f3a22ced982f10b"
+    },
+    "chromium/embedder/pen_update_controller.cc": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "b5c1f25d8d64c5477f2141026bfe4e23fe0d0873",
+      "header": "H3",
+      "before": "da085b83aaeeeb71d75466709efba62c1be524de04cffcb3c6a8773f8aa51ccd",
+      "symbols": {
+        "UpdateController::ToggleTestChannel": {
+          "line": 386,
+          "commit": "2a647aff077f061a7aabebe75750d429c09adb4d"
+        },
+        "UpdateController::RequestLauncherDiagnostics": {
+          "line": 646,
+          "commit": "2a6f79b31e5980aa668110dd87073f05c116e4b8"
+        }
+      },
+      "after": "ea61ffee01033090f7c4212a73e0755e01d6d899a8834a0e53a935334970ae14"
+    },
+    "chromium/embedder/pen_update_download.cc": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "9327ee79ce8ca04222cbc7d20a8258246ec14411",
+      "header": "H3",
+      "before": "ceea7928ffa2c03dd73ed4b1cb244bd469d23ba9d6f0454db6eedc6f30401e5c",
+      "symbols": {
+        "UpdateDownload::PrimaryProgress": {
+          "line": 350,
+          "commit": "47c5942604108e143674ebe816d4225927c4ad07"
+        },
+        "UpdateDownload::Checkpoint": {
+          "line": 437,
+          "commit": "47c5942604108e143674ebe816d4225927c4ad07"
+        },
+        "UpdateDownload::PublishProgress": {
+          "line": 470,
+          "commit": "47c5942604108e143674ebe816d4225927c4ad07"
+        }
+      },
+      "after": "4bc7fe28c23d690eb1acc736b1c4effe21d107d9d0af54c9d7c85706f2f6320c"
+    },
+    "chromium/embedder/pen_web_dialog.cc": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "ece8b08451ba9ba3a58bc593291d34beefc3e7d2",
+      "legacy_start": "87ed3971db78c2ef213028817a0bff00f86a3b7d",
+      "legacy_blob": "ece8b08451ba9ba3a58bc593291d34beefc3e7d2",
+      "header": "H3",
+      "before": "2e834dd890e575243df2f601145e10231b41a3ae00bdb08b294accb933b1012f",
+      "symbols": {
+        "WebDialogView::Complete": {
+          "line": 154,
+          "commit": "964eaccc16126288527f04aed543e21b150ca351"
+        },
+        "WebDialogView::CloseSurface": {
+          "line": 160,
+          "commit": "964eaccc16126288527f04aed543e21b150ca351"
+        }
+      },
+      "after": "84377485b9f70c1ffa352d893ddf87e5f9762503be71e2f69fba585f06948040"
+    },
+    "chromium/embedder/pen_window.cc": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "6ea8b5e540dd093131ba7e3b2ad5d87abf405909",
+      "legacy_start": "894c0c04a1b1451df9c6c3c4d5cf6980090bbe2c",
+      "legacy_blob": "6ea8b5e540dd093131ba7e3b2ad5d87abf405909",
+      "header": "H4",
+      "before": "69a331397d24cbaae0863cc381df27e0e6a2d4649429a7a96d866ad07b16a867",
+      "symbols": {
+        "Window::ApplyOrientation": {
+          "line": 862,
+          "commit": "e398af20de61316466a3bec9b8bca440727bc3d9"
+        },
+        "Window::ToggleOrientationLock": {
+          "line": 928,
+          "commit": "e398af20de61316466a3bec9b8bca440727bc3d9"
+        },
+        "Window::RotateOrientation": {
+          "line": 933,
+          "commit": "9c95e6c41c41fa71c5d19e2785a608dd87c4ea25"
+        }
+      },
+      "after": "5cbedcbf409cd3f12c4e167ac6632b09f7522d84a63fc738dcf99fe47c8b4722"
+    },
+    "chromium/embedder/pen_window_extension_tabs.cc": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "791902170763ae09b1e945234f63e588c530f0ee",
+      "header": "H3",
+      "before": "e02d7d83ef9ce589865d0fe66877bf7faa1449dbe04d4e3c43a71f60ba02417f",
+      "symbols": {
+        "Window::CanApplyExtensionTabCommand": {
+          "line": 67,
+          "commit": "47c5942604108e143674ebe816d4225927c4ad07"
+        },
+        "Window::FinishExtensionTabChange": {
+          "line": 261,
+          "commit": "47c5942604108e143674ebe816d4225927c4ad07"
+        }
+      },
+      "after": "f66899df375e003609455d6cac19d943b1cb72de7ac0a3adac3a7c9054099e8f"
+    },
+    "chromium/embedder/pen_window_extensions.cc": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "791f3b53d9ac58115be0f8beb3048e6693319159",
+      "header": "H4",
+      "before": "803e99c68bddd3d194a8d62ba1cbbb622744935d71ce78aa1e26e85c6fb058ea",
+      "symbols": {
+        "Window::BrowseLocalExtensionDirectory": {
+          "line": 79,
+          "commit": "d2aaf7d8b4829e38edb9242c666388afd7110f00"
+        },
+        "Window::PrepareLocalExtensionInstall": {
+          "line": 101,
+          "commit": "0b52cf8951b1e636540443c854ed62e81eb2a20d"
+        },
+        "Window::CommitLocalExtensionInstall": {
+          "line": 132,
+          "commit": "d2aaf7d8b4829e38edb9242c666388afd7110f00"
+        }
+      },
+      "after": "71fe5320637ab61c559e19946b3041f375547f9ca734d818300c05ac79add9b7"
+    },
+    "chromium/embedder/pen_window_menus.cc": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "7c8062c83214432c9098e29ddacfc21bc5afa0e2",
+      "legacy_start": "21de27d7e5d870739cab1e2e2b10d78c9b0a3b21",
+      "legacy_blob": "53e51cbca08553303795d52ef99286f2615f5c0f",
+      "header": "H4",
+      "before": "8e716bc9867d3ebcda109a8c68b7d21a4d226d21b5a88060a3ebd15d97d33553",
+      "symbols": {
+        "Window::TestProxy": {
+          "line": 851,
+          "commit": "1ac2dd4733ee22b195d6b1ed5d5d8f8ba243828c"
+        }
+      },
+      "after": "197d444ad067b17236744276e62ae19fd9b44e8f5ffca343e68dbf756423b35e"
+    },
+    "chromium/embedder/pen_window_update.cc": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "daf7604e4c75da84180c75beee9a1364c7bd1286",
+      "header": "H3",
+      "before": "279c8e85a13c7a1a10584820e42c2efcef1aa038bc648cb71ffb9ce9154526b9",
+      "symbols": {
+        "Window::ToggleUpdateTestChannel": {
+          "line": 191,
+          "commit": "2a647aff077f061a7aabebe75750d429c09adb4d"
+        },
+        "Window::ToggleDiagnosticsConsent": {
+          "line": 308,
+          "commit": "38be76a6803fb716c0c8b66afe69ef84c74d381e"
+        }
+      },
+      "after": "d7916b58e0495ed9e37524f4489c7cb9f33095cb291de755a40efbc563664f3d"
+    }
+  },
+  "held": {
+    "chromium/embedder/pen_browser_client.h": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "dc2fb9f36b7759611a3ed6140893125c9b94413b",
+      "legacy_start": "894c0c04a1b1451df9c6c3c4d5cf6980090bbe2c",
+      "legacy_blob": "dc2fb9f36b7759611a3ed6140893125c9b94413b",
+      "header": "H4",
+      "before": "437546b5a41f39e841f4ee4febc01e5cc2266fae0269818c7313d5569573c6d0",
+      "reason": "interface"
+    },
+    "chromium/embedder/pen_browser_client_extensions.cc": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "303b8c9d414f230dee1834a6bf83ba30bdde5e87",
+      "header": "H4",
+      "before": "3ca1767a5ad6ccdf3088fff3691f993f103a6de4fa9f6b5a7dda77c276e99d5e",
+      "reason": "extension"
+    },
+    "chromium/embedder/pen_browser_main_parts.h": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "dede9f257be5e495a85f767d6a8299883939c74e",
+      "legacy_start": "894c0c04a1b1451df9c6c3c4d5cf6980090bbe2c",
+      "legacy_blob": "dede9f257be5e495a85f767d6a8299883939c74e",
+      "header": "H4",
+      "before": "c6bcacfa9d62ff0fd304727fc2c278317e508ecfb7a9f7aec64ed24f96e783dc",
+      "reason": "interface"
+    },
+    "chromium/embedder/pen_capture_permissions.h": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "e5ee8c1258c4bfdf7af73d3f3a7ecd5d97c6aaca",
+      "legacy_start": "e0797dc04edf1c6409a0f96635a04e4ff0eb940a",
+      "legacy_blob": "e5ee8c1258c4bfdf7af73d3f3a7ecd5d97c6aaca",
+      "header": "H3",
+      "before": "3dfb3b4537409f3975859b478a1be6b3c989c9e4daa7fb823f0222a5a42abe46",
+      "reason": "interface"
+    },
+    "chromium/embedder/pen_extension_management_delegate.h": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "ac6f175cd93bb21c8c46b3c4efc3ad3334ca7bfd",
+      "header": "H4",
+      "before": "3d1d9a9ea8f1bb98df0f6da3dc04dc5da9f0b38d00bc61b0a673e6de553b303f",
+      "reason": "extension"
+    },
+    "chromium/embedder/pen_extension_permission_prompt.cc": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "6bacceef9f1cfb9da9c6b291798e0ec716abd8b8",
+      "header": "H4",
+      "before": "ee91e65b9c0f50e5d199c6ef571100cb21064ac061f8a2b0be0dc9d871507756",
+      "reason": "extension"
+    },
+    "chromium/embedder/pen_extension_permission_prompt.h": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "9fe06b415d903acfbf5266c406208ac1128b78cf",
+      "header": "H4",
+      "before": "65fa180f2c7ba6720cec398a78e12999a279aa960274388dddb2fc1f0da21488",
+      "reason": "extension"
+    },
+    "chromium/embedder/pen_extension_surface.h": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "671aefde58e56294add908fd3d77a79c1b07ed6e",
+      "header": "H4",
+      "before": "3af74d089f71828eebddc292777955903941788d214bde2f02b6a7c9d3f6f97a",
+      "reason": "extension"
+    },
+    "chromium/embedder/pen_extension_sync_store.cc": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "7f0b54e9c2140a49c2df99ca06e521f1f1f17569",
+      "header": "H4",
+      "before": "d33bddcd95df1b80863d2402bfa7af3820482ad54fe74a4bcd38ac9b3408b109",
+      "reason": "extension"
+    },
+    "chromium/embedder/pen_extension_sync_store.h": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "1c67ec3460d4a3429c61ba9902a8dff302c8adc6",
+      "header": "H4",
+      "before": "fca5cada59f32c14157dc6e82a50b85cb48c1d0a2b6824561891eb3fea00789b",
+      "reason": "extension"
+    },
+    "chromium/embedder/pen_extension_value_store.cc": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "a33cc3767563d693ca5b19a82566b4101900bfd2",
+      "header": "H4",
+      "before": "d317505283c125d29371af5cfd1ae9d387e42cfce8f0697528377d98a6626433",
+      "reason": "extension"
+    },
+    "chromium/embedder/pen_extension_value_store.h": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "128db8a7d3fe69cd5685703d1a4b9bce9de9215a",
+      "header": "H4",
+      "before": "686d6aaf3e2424ca3d2e86825088a3e855581e03d876821bbd110f9cacb6f80b",
+      "reason": "extension"
+    },
+    "chromium/embedder/pen_extensions.cc": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "ac1032ecd539e0348b030f49141074cc12b7094c",
+      "header": "H4",
+      "before": "f5bd8c3c8f94a07c066f8875de491bf5a283cba1eaa11b9354f4ebfdf2f59e7e",
+      "reason": "extension"
+    },
+    "chromium/embedder/pen_extensions.h": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "ea1512012222da0f32fec871eb3d100f75421114",
+      "header": "H4",
+      "before": "62b2cbdd8a39d89b6f16553efcfa670facc99416373ca22e80d9fbe9e8c9d716",
+      "reason": "extension"
+    },
+    "chromium/embedder/pen_extensions_api.h": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "020832432e5d9f0f6e58f1945bf77d48c33bb7cf",
+      "header": "H4",
+      "before": "34074b5b2062bf1ed2622c7ba3cf62e9b73564f3c896a61d28609aabdc2f90f5",
+      "reason": "extension"
+    },
+    "chromium/embedder/pen_extensions_browser_client.cc": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "b91a07226f62e46d0b96bf9dcb9ae543e127cdb7",
+      "header": "H4",
+      "before": "a3b87d5d0eb78076ec9b1e96878d815316c77eaa2a31dcb463fca7ec8ee60d8b",
+      "reason": "extension"
+    },
+    "chromium/embedder/pen_extensions_browser_client.h": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "ec024f864d64f815f641c527262c107462b8dce4",
+      "header": "H4",
+      "before": "6edd3e23829b186dd91eb4f34ba70f2eb9f44fc833f742fb8ad113a20fb83407",
+      "reason": "extension"
+    },
+    "chromium/embedder/pen_extensions_extra_api.cc": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "0fd5b1c5404d8ced775eb51a247186ce7cdfdc80",
+      "header": "H4",
+      "before": "10df46db0f164ba86ff34d76e5ca08c28467429d2e7cb778608c4699c37ce03e",
+      "reason": "extension"
+    },
+    "chromium/embedder/pen_extensions_extra_api.h": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "a317a57be930bd0e86d14b416063ef1722864f1a",
+      "header": "H4",
+      "before": "e142269774938851bb24dfdb7fb4a8656ec2a098616dcc710920f64438a04f6f",
+      "reason": "extension"
+    },
+    "chromium/embedder/pen_extensions_system.h": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "f11c4f45c1925a33e1eca5a8700f41aeddd46bc8",
+      "header": "H4",
+      "before": "89e20c1c414f59a2e8e3fb27ae4053eb6fa0c5ef5cb8729adce88183bb7e554a",
+      "reason": "extension"
+    },
+    "chromium/embedder/pen_extensions_tab_api.cc": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "b41a2ebd6baa99747a200fac674c3b398661cfcb",
+      "header": "H3",
+      "before": "aab88aeb50185261ea38a8dba306648a55e141cb48391b2e83dc79a1588955a9",
+      "reason": "extension"
+    },
+    "chromium/embedder/pen_extensions_tab_api.h": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "3dd3f093cf37dc1fa40b324964c104900031305d",
+      "header": "H3",
+      "before": "683dbea6fc39cf8cc0924a3448e2b5f5cff73c74d66abcbc6e35dc94cc9e910a",
+      "reason": "extension"
+    },
+    "chromium/embedder/pen_guest_directory.h": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "1f5f7543b308b2dbd14b5017eab45b97b87beeea",
+      "header": "H3",
+      "before": "151a9acc61f7d413bb1b37d6464f0f185b3ac0a89be909f46521632af9a7d433",
+      "reason": "extension"
+    },
+    "chromium/embedder/pen_local_keyboard_preview.h": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "47112223ff9389468ab1a930766892d9d3ba6f5b",
+      "header": "H3",
+      "before": "9ee0e16d3381de6a119ebc21d33059786de6f9248ed76db6a2d54de2d0a43817",
+      "reason": "keyboard"
+    },
+    "chromium/embedder/pen_local_keyboard_view.h": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "f3d5d5d15485fad91e1f07f8af263a6fe68e5b37",
+      "header": "H3",
+      "before": "0951367d0c167b039ec4586a38250e40bf16363a44631d7323b5fee08fbde934",
+      "reason": "keyboard"
+    },
+    "chromium/embedder/pen_main_delegate.h": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "ea236e51496164f4fe03cc12caf9bd3ef3a73d3e",
+      "legacy_start": "894c0c04a1b1451df9c6c3c4d5cf6980090bbe2c",
+      "legacy_blob": "ea236e51496164f4fe03cc12caf9bd3ef3a73d3e",
+      "header": "H4",
+      "before": "a04a28620119192d486ca3ff731618dd90ec19af7e03ce28859ee79bac01c4ea",
+      "reason": "interface"
+    },
+    "chromium/embedder/pen_native_keyboard.h": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "0c33cb3299fadcd216f9482d93f9562f76d69845",
+      "legacy_start": "649c7f670d3f79362bd02dc6a08e2ff8b1076a65",
+      "legacy_blob": "0c33cb3299fadcd216f9482d93f9562f76d69845",
+      "header": "H4",
+      "before": "b09b282dd9204b4183968277d3688f85a1b61f003244d8533431afc6a43bbb67",
+      "reason": "keyboard"
+    },
+    "chromium/embedder/pen_service_network.h": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "663bcc9a9240d750b9b7b3a3ba6f03fbd68c9b08",
+      "header": "H3",
+      "before": "e696c3eb9f2f147a5850b9e5a7a3bf2594e220b740d011b857be50c1289dec94",
+      "reason": "interface"
+    },
+    "chromium/embedder/pen_update_archive.h": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "74eb7016840436dd871bfc598a8d2a452f02cafc",
+      "header": "H4",
+      "before": "ece48389d75b22e84dc7db873c4f1852a71396b0659e0ffb0e070d786bdfb909",
+      "reason": "update"
+    },
+    "chromium/embedder/pen_update_catalog_parser.cc": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "baa227cc7540a509bfa046487b0d3962ca474a63",
+      "header": "H4",
+      "before": "d5d86599dfa6e69fe5db36ec549c132c87fb0567f0194f8680c491fc9ba1f9fb",
+      "reason": "update"
+    },
+    "chromium/embedder/pen_update_catalog_parser.h": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "590835e933732f5959b67901f2c04fc31c1620b2",
+      "header": "H4",
+      "before": "f747dddc3bc1876694149c86b043ccdd7821d81756886a591c2ace21b457ae78",
+      "reason": "update"
+    },
+    "chromium/embedder/pen_update_controller.h": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "b00eab7dc13c5ac72d84876cf3b195d61774522a",
+      "header": "H3",
+      "before": "4bd68ba185830e116c5a78a7027e820d82237f6813064ba75eff378604688688",
+      "reason": "update"
+    },
+    "chromium/embedder/pen_update_download.h": {
+      "snapshot": "47c5942604108e143674ebe816d4225927c4ad07",
+      "import_blob": "e0d412cea719d198bb4af678692b0bfd3ae3d932",
+      "header": "H3",
+      "before": "30b56b7104834fb985e3e67e56788485d69a6f97504ebd53e7d0b97314c9c7d4",
+      "reason": "update"
+    },
+    "chromium/embedder/pen_web_dialog.h": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "69628398af44e09997bdfb72560bc15cbb2314a4",
+      "legacy_start": "87ed3971db78c2ef213028817a0bff00f86a3b7d",
+      "legacy_blob": "69628398af44e09997bdfb72560bc15cbb2314a4",
+      "header": "H3",
+      "before": "8159e021e8ff70ac13ce5e600b20d0c21849dcca375acfc831b05d4fc993b25f",
+      "reason": "interface"
+    },
+    "chromium/embedder/pen_window.h": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "3ea1a4f567ffb8f8d160eea8d6a120ea1625ad7a",
+      "legacy_start": "894c0c04a1b1451df9c6c3c4d5cf6980090bbe2c",
+      "legacy_blob": "3ea1a4f567ffb8f8d160eea8d6a120ea1625ad7a",
+      "header": "H4",
+      "before": "b84281567886fb030cc684152fed87bd82b1965cac3ae2e4b577e62ba427f987",
+      "reason": "interface"
+    },
+    "chromium/tests/async_panel_reply_test.cc": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "40eb18f008eb4125baa3dd339b89de2e5f04507f",
+      "legacy_start": "1aa402d533a60bf940f77e2a694c37e1d843604e",
+      "legacy_blob": "40eb18f008eb4125baa3dd339b89de2e5f04507f",
+      "header": "H4",
+      "before": "9940bde354af5f96034aff88de9f2cab39017fbec194ce72fa134c5295a5fe6a",
+      "reason": "fixture"
+    },
+    "chromium/tests/browsing_data_completion_test.cc": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "23b2e423ba71ee59b412f65e012f37df82179581",
+      "legacy_start": "474e4850711093f15a156ce8bf5e6ec766d2e2be",
+      "legacy_blob": "23b2e423ba71ee59b412f65e012f37df82179581",
+      "header": "H4",
+      "before": "b4b655c3e5bdfd108edef129bc544ff4c7a7f64dbc11dbd72bba2296f75f0221",
+      "reason": "fixture"
+    },
+    "chromium/tests/local_keyboard_contacts_test.cc": {
+      "snapshot": "82ff1134842567e032eb0c1d6a53d63190e8d5a2",
+      "import_blob": "d8dbe47e3127ddc9a5eb78b3a4af81d35bb429f0",
+      "header": "H3",
+      "before": "24b47e594bac596f976479e298489e05a7287ac22986cde7b5479f68047f9de0",
+      "reason": "fixture"
+    },
+    "chromium/tests/local_keyboard_geometry_dump.cc": {
+      "snapshot": "82ff1134842567e032eb0c1d6a53d63190e8d5a2",
+      "import_blob": "3456fd90e2896f11bded1665b8c89126133631a8",
+      "header": "H3",
+      "before": "559b732be8acf250324cda1c2ee806fbf91a6bd9ffe6bd83b43fd68ebd8e1545",
+      "reason": "fixture"
+    },
+    "chromium/tests/local_keyboard_preview_test.cc": {
+      "snapshot": "82ff1134842567e032eb0c1d6a53d63190e8d5a2",
+      "import_blob": "a1b42b3ce24611e893cd3809d498d19d81b8337c",
+      "header": "H3",
+      "before": "d4079f9aac9d2eb74ecad4d2fd9746432f940a28f1aa4a0d2ffee8ef4dd652a6",
+      "reason": "fixture"
+    },
+    "chromium/tests/pen_extension_sync_store_unittest.cc": {
+      "snapshot": "82ff1134842567e032eb0c1d6a53d63190e8d5a2",
+      "import_blob": "44aef8e6de365e2fb78d1ee168ae0ad2116b5ff5",
+      "header": "H4",
+      "before": "1ed8f184081f700eee91acb767d7d5150ad58daa87798ff30a9a15c39407f378",
+      "reason": "fixture"
+    },
+    "chromium/tests/pen_extension_value_store_unittest.cc": {
+      "snapshot": "82ff1134842567e032eb0c1d6a53d63190e8d5a2",
+      "import_blob": "3219b7719333684c6a47f2e9fd4011823220c95f",
+      "header": "H4",
+      "before": "6dca7e245ceac4840670c18fc342759f9b10cd4548dfa67ab2a493049cd9d62d",
+      "reason": "fixture"
+    },
+    "chromium/tests/pen_extensions_test.cc": {
+      "snapshot": "82ff1134842567e032eb0c1d6a53d63190e8d5a2",
+      "import_blob": "56107b0705b4dd1cec6f66f2e00c86075eb32b54",
+      "header": "H4",
+      "before": "92a8a81b8f83d00fa77534a3dae03dc10331ef6380118ed100799079bb7b06e4",
+      "reason": "fixture"
+    },
+    "chromium/tests/pen_update_catalog_parser_unittest.cc": {
+      "snapshot": "82ff1134842567e032eb0c1d6a53d63190e8d5a2",
+      "import_blob": "74f8b6dd93205f5ebfa37b4e37f583b273c0e8bb",
+      "header": "H4",
+      "before": "5453c4ca587948e3c2e21ff5798bb699b1cdec90391064f5198dfaf56645dd72",
+      "reason": "fixture"
+    },
+    "chromium/tests/preference_reply_test.cc": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "01a8cc567583d6df956d933cf6db77be9ceab51c",
+      "legacy_start": "1aa402d533a60bf940f77e2a694c37e1d843604e",
+      "legacy_blob": "01a8cc567583d6df956d933cf6db77be9ceab51c",
+      "header": "H4",
+      "before": "9dd5a54dd064d8ef70186d2be71563f98d6885cc5374e594e970d7716c1f2065",
+      "reason": "fixture"
+    },
+    "chromium/tests/renderer_publication_fixture.cc": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "731bd0a5c23e966fb43390ef9e62d088b38b9af1",
+      "legacy_start": "724bbc8a96aaa8a440c9820a63d5b40fa175de63",
+      "legacy_blob": "731bd0a5c23e966fb43390ef9e62d088b38b9af1",
+      "header": "H11",
+      "before": "d36c6fc6b09eaff4c8a7b26797aae7df250d7fb0a4a7886353d3ef3722ff3b8b",
+      "reason": "fixture"
+    },
+    "chromium/tests/run_pen_extension_sync_store_tests.py": {
+      "snapshot": "82ff1134842567e032eb0c1d6a53d63190e8d5a2",
+      "import_blob": "a168300ab0c5e9ff6ecdfc34eb8da70b648d417c",
+      "header": "H1",
+      "before": "4960c3b58324c69590fa1b626001278d86b00a4497a4a9cd16af25c3b67d0ad8",
+      "reason": "fixture"
+    },
+    "chromium/tests/run_pen_extension_value_store_tests.py": {
+      "snapshot": "82ff1134842567e032eb0c1d6a53d63190e8d5a2",
+      "import_blob": "7c4e65ee92164704cdf256eb5e8d8bc110665cc7",
+      "header": "H1",
+      "before": "c0d3dcea6609c7c186027c2e2cff8b842191ee6a5f83dc4126732ad7ee4f2822",
+      "reason": "fixture"
+    },
+    "chromium/tests/run_pen_update_catalog_parser_tests.py": {
+      "snapshot": "82ff1134842567e032eb0c1d6a53d63190e8d5a2",
+      "import_blob": "39cc5a5a1b07e3d346b2b9223139eacdfaac2afc",
+      "header": "H1",
+      "before": "7c4afe2d96f01c4cd92b793dec73b0a1714961d4a7a66d528e1341890330d479",
+      "reason": "fixture"
+    },
+    "chromium/tests/session_exit_guard_test.cc": {
+      "snapshot": "964eaccc16126288527f04aed543e21b150ca351",
+      "import_blob": "7cc27e9205a09a6b88ad7f678398390cca7aa1a6",
+      "legacy_start": "1d92812ddffa2cf97f39ba677ba00b74f630fb72",
+      "legacy_blob": "7cc27e9205a09a6b88ad7f678398390cca7aa1a6",
+      "header": "H3",
+      "before": "7152600d01b9ba3e65b006261864edd964f2450e7ce2b56a24a5a518502f4608",
+      "reason": "fixture"
+    },
+    "chromium/tests/update_controller_boundaries.h": {
+      "snapshot": "82ff1134842567e032eb0c1d6a53d63190e8d5a2",
+      "import_blob": "58e83662c76dd02ff4c93af63dcc1e3d56ba69d1",
+      "header": "H3",
+      "before": "16afed577f07c32ff3c4bf512c26e74a560864d877213c8e14ff692a29fca4f5",
+      "reason": "fixture"
+    },
+    "chromium/tests/update_controller_test.cc": {
+      "snapshot": "82ff1134842567e032eb0c1d6a53d63190e8d5a2",
+      "import_blob": "f5b4f540e2fd7dd409e5530a57aa99031068d248",
+      "header": "H3",
+      "before": "9800f7574e886a8330e1ac6b844913529c15e843a8e16609e3ea9b5187efe979",
+      "reason": "fixture"
+    }
+  }
+}

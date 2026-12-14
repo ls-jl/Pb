@@ -75,11 +75,45 @@ class NativeReview(unittest.TestCase):
             with self.assertRaises(ValueError):
                 h.native_header_change(name,data+b' ')
 
+    def test_snapshot_boundary(self):
+        review = h.snapshot_review()
+        survey = json.loads((h.ROOT/'docs/licensing/chromium-attribution.json').read_bytes())
+        expected = {p for p,v in h.bsd_followup()['held'].items() if v=='snapshot'}
+        self.assertEqual([len(review[k]) for k in ('files','mixed','held')], [28,19,52])
+        self.assertEqual(set(review['files']) | set(review['mixed']) | set(review['held']), expected)
+        for name in expected:
+            source = survey['files'][name]
+            kind = next(k for k in ('files','mixed','held') if name in review[k])
+            row = review[kind][name]
+            self.assertEqual(row['snapshot'], source['introduced'])
+            self.assertEqual(row['before'], source['sha256'])
+            self.assertEqual(row['header'], source['header'])
+            data = (h.ROOT/name).read_bytes()
+            old = (survey['headers'][row['header']]+'\n').encode()
+            if kind == 'held':
+                self.assertEqual(h.sha(data), row['before'])
+                continue
+            if kind == 'mixed':
+                prefix = old + h.scoped_notice(name, row)
+                self.assertNotIn(b'SPDX-License-Identifier:', data)
+                with self.assertRaises(ValueError):
+                    h.convert(name, data, 'pb-original')
+            else:
+                prefix = h.header(name).encode()
+            self.assertTrue(data.startswith(prefix), name)
+            raw = old + data[len(prefix):]
+            self.assertEqual(h.sha(raw), row['before'], name)
+            for label, evidence in row.get('symbols', {}).items():
+                self.assertIn(label, raw.decode().splitlines()[evidence['line']-1])
+            for original in (raw, data):
+                self.assertEqual(h.check_file(name, h.reviewed()[name], original), data)
+
     def test_other_bsd_files_unchanged(self):
         survey=json.loads((h.ROOT/'docs/licensing/chromium-attribution.json').read_bytes())
         import capsule_origin
         retained=set(survey['files'])-set(h.native_review())-capsule_origin.PATHS
-        self.assertEqual(len(retained),170)
+        retained -= set(h.snapshot_review()['mixed'])
+        self.assertEqual(len(retained),123)
         for path in retained:
             self.assertEqual(h.sha((h.ROOT/path).read_bytes()),survey['files'][path]['sha256'],path)
 

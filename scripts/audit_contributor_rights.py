@@ -189,9 +189,14 @@ def check(record):
                             local_evidence=context, marker_line=old['line'],
                             upstream_comparators=case['upstream']))
     from capsule_origin import approved
-    from license_headers import native_review, native_header_change
+    from license_headers import native_review, native_header_change, snapshot_review, snapshot_change
     corrected=approved(ROOT)
     reviewed=native_review()
+    mixed=snapshot_review()['mixed']
+    for name, entry in mixed.items():
+        require(entry['before']==survey['files'][name]['sha256'], 'Wrong mixed origin: '+name)
+        data=read_bytes(name)
+        require(snapshot_change(name,data)[0]==data, 'Expected preserved BSD and scoped notice: '+name)
     for name,entry in reviewed.items():
         require(entry['before']==survey['files'][name]['sha256'], 'Wrong historical hash: '+name)
         data=read_bytes(name)
@@ -203,11 +208,13 @@ def check(record):
         elif row['path'] in reviewed:
             row.update(status='reviewed-pb-native',current_sha256=reviewed[row['path']]['after'],
                        authority_record='docs/licensing/native-bsd-review.json')
-    drift=[row for row in drift if row['path'] not in corrected and row['path'] not in reviewed]
+    accounted = set(corrected) | set(reviewed) | set(mixed)
+    drift=[row for row in drift if row['path'] not in accounted]
     return dict(evidence_consistent=True, rights_confirmed=False, authorization_granted=False,
                 bsd_files_checked=221, frozen_priority_entries=12,
                 priority_unconfirmed=sum(row['status']=='unconfirmed' for row in results),
                 current_native_reviewed=len(reviewed),
+                current_mixed_reviewed=len(mixed),
                 current_capsule_reviewed=len(corrected),
                 historical_authority='unconfirmed', authorizations_reviewed=0,
                 working_tree_drift=drift, priority=results)
@@ -229,6 +236,7 @@ def main(argv=None):
     else:
         print('Frozen evidence: 221 BSD files; current capsule review:', result['current_capsule_reviewed'],
               '; native review:', result['current_native_reviewed'],
+              '; scoped additions:', result['current_mixed_reviewed'],
               '; remaining unconfirmed:', result['priority_unconfirmed'])
         for row in result['working_tree_drift']:
             print('Current bytes NOT REVIEWED: ' + row['path'])
